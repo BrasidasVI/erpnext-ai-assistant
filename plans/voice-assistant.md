@@ -6,9 +6,9 @@ Last updated: 2026-11-28
 ## Goal
 
 A solo contractor runs ERPNext on his own server and uses it mainly on a tablet. He taps one
-floating button, speaks, checks the transcript and hits **Send**. The system works out the task
-and carries it out: capture a lead, build an estimate, explain the software or (later) change
-records. He checks the result on the page itself.
+floating button, dictates into a text box, checks the text and hits **Send**. The system works out
+the task and carries it out: capture a lead, build an estimate, explain the software or (later)
+change records. He checks the result on the page itself.
 
 An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 
@@ -18,7 +18,9 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
   Business-specific changes go in a second, private app if they are ever needed.
 - **Codex headless**, signed in with his ChatGPT Business workspace. He does not need an API key.
 - **Bring your own AI credential**, so other people can use the app.
-- **Transcript review before Send.** Nothing is acted on until he sends it.
+- **Text first.** The mod provides a text box and **Send**. Dictation comes from whatever app or
+  keyboard the user prefers. The mod has no recorder, speech model or audio storage.
+- **Nothing is acted on until Send.**
 - **Auto is the only permission mode** once a task is defined.
 - **Version checks run on version bumps, not on a schedule.**
 - Code editing by voice is deferred (see the end).
@@ -29,15 +31,14 @@ in `plans/`, finished ones in `plans/completed/`.
 ## Workflow
 
 ```text
-1. Tap the button            it expands sideways and records
-2. Stop                      audio uploads; local speech-to-text transcribes
-3. Clean                     Codex lightly cleans the transcript
-4. Review                    he edits or re-records, then taps Send
-5. Research (read-only)      Codex determines the task and gathers context silently
-     └─ needs more?          it ends its turn with a question; he answers; back to 5
-6. Perform                   the app grants limited access and the task runs
+1. Tap the button            it expands sideways into a text box, focused
+2. Dictate                   with Wispr Flow, Gboard or any other Android dictation app
+3. Review                    he fixes the text, then taps Send
+4. Research (read-only)      Codex determines the task and gathers context silently
+     └─ needs more?          it ends its turn with a question; he answers; back to 4
+5. Perform                   the app grants limited access and the task runs
      └─ lead or quotation    full-page dialog for review, then Confirm
-7. Check                     the result is shown on its page; Next ... Done, or Finish all
+6. Check                     the result is shown on its page; Next ... Done, or Finish all
 ```
 
 ## Architecture
@@ -45,15 +46,14 @@ in `plans/`, finished ones in `plans/completed/`.
 ```text
 ERPNext + Frappe (stock, pinned tags)
 └─ voice app: button, dialogs, task records, policy checks, writes
-     ├─ speech-to-text container (GPU)
      └─ Codex runner container
           └─ reads through: read-only proxy ─> Frappe MCP ─> ERPNext
 ```
 
 - **Platform:** `v16.61.0`, which needs Frappe >=16.60.0,<17. Do not build on `develop`.
 - **Isolation:** the app runs inside Frappe's process and database, so a bad release of it can
-  still break pages or migrations. Speech-to-text and Codex run in separate containers, so
-  their failure must not take ERPNext down.
+  still break pages or migrations. Codex runs in a separate container, so its failure must not
+  take ERPNext down.
 - **No upstream edits.** Use Frappe hooks, the app's own record types and public APIs. Do not
   override ERPNext classes or methods.
 - **Reach:** the button loads through Frappe's desk. It will not appear on separate front ends
@@ -62,53 +62,47 @@ ERPNext + Frappe (stock, pinned tags)
   tests. Credentials are encrypted, kept out of logs and the repo, and never shared between
   installations. An OpenAI API key adapter can follow.
 - **Codex:** `codex exec --sandbox read-only --output-schema`.
-- **Speech-to-text:** self-hosted and swappable, with a fake adapter for tests. Default:
-  Qwen3-ASR-1.7B (see below).
 - Tell anyone installing the app what data goes to their AI provider.
 
-## Speech-to-text model
+## Dictation and the text box
 
-Default: [Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B), Apache-2.0, bf16, offline
-(not streaming), pinned to a model revision. It is not the lowest-error model listed. It is the
-best fit for 8 GB, vocabulary hints and manageable setup.
+The dictation app types into the focused field. What each app can type into is poorly documented,
+so Phase 0 tests it on the actual tablet. Until those results are in, build the box to these rules:
 
-| Model | English mean WER (%) | Fits 8 GB | Vocabulary hints | Decision |
-|---|---|---|---|---|
-| Qwen3-ASR-1.7B | 5.76 | Likely (~4 GB weights) | Yes, `context` argument | **Default** |
-| Cohere Transcribe 03-2026 (2B) | 5.42 | Likely (~4 GB weights) | None found | Comparison; gated download, recommends VAD |
-| MOSS-Transcribe-preview-2B | 4.87 | Likely (~4.8 GB weights) | None found | Preview, custom code |
-| ARK-ASR-3B | 4.76 | Unlikely unquantized (~8 GB) | None found | Custom code |
-| Nemotron 3.5 Transcribe (34B) | 4.71 | No | Yes, in prompt | Too large |
-| faster-whisper large-v3-turbo | Not compared | Yes | Yes | Baseline and fallback |
+- A plain multi-line `<textarea>` in the main page. No rich-text editor, `contenteditable`, iframe
+  or closed shadow root. Not a password, number, phone, email or search field.
+- Has a visible label. Focus it on the tap that opens it.
+- Accept text however it arrives (typed, inserted, pasted) and read the value on **Send**. Do not
+  depend on key presses. Do not reformat, replace or rebuild the box while text is arriving.
+- Normal paste must work: Wispr Flow copies to the clipboard if insertion fails.
+- A second dictation must add to the box, not replace it.
+- The button can be moved and starts at bottom left, because Wispr Flow's bubble defaults to the
+  right edge. It must not cover Save, Confirm or the review bar.
+- Save the text as it changes, so it survives closing the app. Empty text cannot be sent.
 
-WER is word error rate; lower is better. Figures come from model cards and the
-[Open ASR Leaderboard](https://huggingface.co/datasets/hf-audio/open-asr-leaderboard) listing read
-on 2026-11-28. Many are self-reported, use different snapshots and come from benchmark audio, not
-job-site dictation. Memory is estimated from weight size, not measured.
+Wispr Flow documents that it skips password, card, numeric and phone fields. So in the quote
+dialog, dictated changes go through this text box ("change the third line to 12"). Do not rely on
+dictating into quantity, price or phone fields.
 
-The `context` argument is in the Qwen source but not in its README, and no published measurement of
-its effect was found. Phase 2 decides whether Qwen stays the default.
+Dictation apps may rewrite words or numbers, and the mod never sees the audio. Codex matches
+near-miss names against ERPNext and asks when unsure. The user should turn off training on his
+dictations and add client and product names to the app's dictionary.
 
-## Capture and transcript
+### Candidate apps
 
-- One floating button in a bottom corner of every desk page. It must not cover Save, Confirm or
-  the review bar.
-- Tapping it expands it horizontally into the recorder. The same bubble shows the transcript,
-  **Send**, questions and progress.
-- The microphone needs HTTPS.
-- Audio stays on the tablet until the server confirms the upload. After that he can close the app;
-  the unsent transcript is waiting when he returns.
-- **Vocabulary:** pass a short list of relevant client and catalog names as hints. A long list may
-  hurt accuracy, so do not send the whole catalog.
-- Skip silent recordings instead of transcribing noise.
-- **Light cleaning only:** fix punctuation, filler words and obvious trade terms. Do not rephrase
-  or change numbers or names. The raw transcript is one tap away.
-- If cleaning changes a number, fall back to the raw transcript and say so.
-- The cleaning call gets no tools and no record access, and treats the transcript as data.
-- If Codex is slow, fails or is out of usage, show the raw transcript. He can still edit it, and
-  it stays saved if it cannot be sent.
-- He can type or re-record instead of editing.
-- Measure whether short dictations need the cleaning pass at all.
+| App | Text entry | Cost as listed | Notes |
+|---|---|---|---|
+| Wispr Flow | Floating bubble | Free 3,000 words/week on Android; Pro $15, or $12 billed annually | Tablet not optimized; online; 5-minute limit; trains by default for new users |
+| Superwhisper | Floating button | Free; Pro price unclear, possibly $8.49/month | 3,000 free words of Pro features |
+| Aqua Voice | Floating button | 2,000 free words; about $12, or $10 billed annually | Browsers listed as supported; online |
+| Typeless | Not confirmed | Free weekly allowance; $30, or $12 billed annually | Personal dictionary on Free |
+| Gboard | Keyboard | Free | Baseline |
+| FUTO Keyboard / Voice Input | Keyboard (Voice Input not confirmed) | One-time license | Fully offline |
+
+Willow Voice had only a waitlist for Android. Read 2026-11-28; check current limits before testing.
+
+Wispr Flow, Superwhisper and Aqua use accessibility access. Wispr Flow says it reads on-screen
+content, so it could see client records. Check each app's privacy settings.
 
 ## Routing
 
@@ -116,12 +110,12 @@ its effect was found. Phase 2 decides whether Qwen stays the default.
 - Codex infers the task type. A lead or estimate request is classified and extracted in one call.
 - One dictation can produce several tasks, shown as a checklist.
 - The transcript decides the task. The open page is not assumed to be relevant.
-- Screen context (page, record ID, unsaved values) is captured when recording starts. Codex
+- Screen context (page, record ID, unsaved values) is captured when the box opens. Codex
   fetches it with `get_screen_context` only when the words need it ("this", "her").
 - Names spoken in the transcript override the open page.
 - On a review page, related instructions apply to that draft. Unrelated ones start a new task.
 - If Codex needs more, it ends its turn with a question instead of guessing. He answers in the same
-  bubble by voice or typing. The question and state are saved on the Task, so he can answer later.
+  box. The question and state are saved on the Task, so he can answer later.
 - Unsupported requests are saved and marked "not available".
 
 ## Data and permissions
@@ -172,10 +166,10 @@ its effect was found. Phase 2 decides whether Qwen stays the default.
 ### Full-page dialog
 
 - Backed by a saved Quote Draft with its own URL, so a refresh or a day's delay loses nothing.
-- Landscape: transcript and questions on the left, contact and lines on the right. Portrait: stacked.
+- Landscape: sent text and questions on the left, contact and lines on the right. Portrait: stacked.
 - Large tap targets, one card per line item.
-- Edit by hand or dictate a change. For dictated changes, send the current draft (with manual
-  edits) and the new transcript; Codex returns only the changes. Highlight them, offer Undo and
+- Edit by hand or dictate a change through the text box. For dictated changes, send the current draft (with manual
+  edits) and the new text; Codex returns only the changes. Highlight them, offer Undo and
   pause editing while the update runs.
 - Edits autosave.
 
@@ -209,20 +203,20 @@ The Quotation stays a draft. He submits and sends it through the normal screens.
 - If the assistant can do the task itself, say so **first and again last**, each time with a way
   to have it do so.
 - Exception: omit the offer when usage limits would prevent it.
-- Offer only supported actions. For irreversible ones, offer to prepare them. Before Phase 8, the
+- Offer only supported actions. For irreversible ones, offer to prepare them. Before Phase 9, the
   only supported action is lead and quotation intake.
 
 ## Stored records
 
 | Record | Holds |
 |---|---|
-| Dictation | Audio, raw, cleaned and sent transcripts, screen snapshot |
+| Dictation | Draft and sent text, screen snapshot |
 | Task | Type, status, pending question, result, links, before/after values |
 | Quote Draft | Extracted fields, manual edits, revisions |
 
-- Dictation statuses: uploading, transcribing, cleaning, ready to send, sent, failed, discarded.
+- Dictation statuses: draft, sent, failed, discarded.
 - Task statuses: processing, needs input, needs review, done, failed, discarded.
-- All records and audio files are included in backups.
+- All records are included in backups.
 
 ## Version bumps
 
@@ -254,9 +248,41 @@ Because nothing polls for releases, watch ERPNext and Frappe releases on GitHub 
 ## Phases
 
 Each phase ends with a check someone can run. Do not start the next until it passes, except that
-Phase 6 can start whenever the laptop is available. Every phase adds its tests to CI.
+Phase 7 can start whenever the laptop is available. Every phase adds its tests to CI.
 
-### Phase 0: app skeleton and test stack
+### Phase 0: dictation compatibility test
+
+No mod yet. Purpose: choose a dictation app and settle the text box design.
+
+Build: a temporary stock ERPNext on the developer's machine, and a test page with one of each field
+(textarea, single-line text, `contenteditable`, number, phone), both plain and inside a fixed
+panel and a dialog.
+
+Hosting rules:
+- Same ERPNext and Frappe tags as production. Made-up data only.
+- Named Cloudflare Tunnel with an Access policy allowing only the two testers' emails. No quick
+  (unauthenticated) tunnel and no router port forwarding. Bind ports to localhost.
+- Change the Administrator password, turn off signup and MCP, and give the contractor a normal
+  user. Nothing from this machine is mounted into the containers.
+- Stop the tunnel when testing ends and delete the site afterwards.
+
+For each candidate app, on the actual tablet in Chrome and as an installed home-screen app:
+- [ ] Inserts into each field on the test page; note which fail.
+- [ ] Inserts into ERPNext: Lead text fields, Quotation line description, quantity, phone, notes.
+- [ ] A second dictation adds to text already there.
+- [ ] Works in a fixed panel and a dialog, in portrait and landscape, with the keyboard open.
+- [ ] If insertion fails, pasting works.
+- [ ] Its floating button does not block ours or ERPNext's Save.
+- [ ] Reads the same five job descriptions (names, materials, measurements, prices, a long one) and
+      errors in names and numbers are counted.
+- [ ] Free limit, dictionary and privacy settings noted.
+
+Pass when:
+- [ ] At least one app reliably inserts into a textarea on his tablet, and the box rules above are
+      updated from the results.
+- [ ] He picks an app he is happy to use. If none works, reconsider a built-in recorder.
+
+### Phase 1: app skeleton and test stack
 
 Build: app skeleton in this repo, disposable Docker stack on pinned tags, the three record
 types, provider interfaces with fake adapters, CI.
@@ -267,7 +293,7 @@ Pass when:
 - [ ] A record of each type can be created, and another user cannot read it.
 - [ ] CI passes with no secrets configured.
 
-### Phase 1: headless proof
+### Phase 2: headless proof
 
 Build: Codex runner container, read-only proxy, output schema. No interface.
 
@@ -283,24 +309,20 @@ Pass when:
 Decide here: how follow-up turns work (resume the Codex session or resend saved state), and
 whether remaining usage can be detected.
 
-### Phase 2: capture, transcript and Send
+### Phase 3: text box and Send
 
-Build: button, recorder, upload, speech-to-text, cleaning, transcript review, **Send**. Sending only saves.
+Build: button, expanding text box, autosave, **Send**. Sending only saves.
 
 Pass when:
-- [ ] On the actual tablet, record, stop, edit and Send work in portrait and landscape.
-- [ ] The button covers no Save or Confirm control and survives page changes.
-- [ ] Dropping the network mid-upload loses no audio.
-- [ ] Closing the app before Send keeps the transcript.
-- [ ] Cleaning a fixed set of transcripts changes no numbers or names.
-- [ ] With Codex stopped, the raw transcript appears; with speech-to-text stopped, ERPNext still works.
-- [ ] The model runs on an 8 GB NVIDIA GPU, with peak memory recorded.
-- [ ] On his recordings (job-site noise, client names, materials, measurements), Qwen with and
-      without hints is compared with Cohere Transcribe and faster-whisper. Keep the best.
-- [ ] Silence and background noise do not produce a transcript.
-- [ ] Delay from Stop to transcript is measured with and without cleaning, on real recordings.
+- [ ] With the app chosen in Phase 0, dictate, edit and Send work on his tablet in portrait and
+      landscape, and so do typing and pasting.
+- [ ] A second dictation adds to the first, and a long one is not cut off.
+- [ ] The button covers no Save or Confirm control, can be moved and survives page changes.
+- [ ] Losing the network or closing the app before Send keeps the text.
+- [ ] Tapping Send twice sends once.
+- [ ] With Codex stopped, sent text is kept and ERPNext still works.
 
-### Phase 3: routing and questions
+### Phase 4: routing and questions
 
 Build: task determination, silent context gathering, follow-up questions, checklist, **My Tasks**.
 No writes to ERPNext business records.
@@ -308,12 +330,12 @@ No writes to ERPNext business records.
 Pass when:
 - [ ] A fixed set of transcripts is classified as expected, including several tasks in one.
 - [ ] Speaking about client A while client B is open uses A; "this client" uses B.
-- [ ] A vague request ends in a question, and answering by voice or typing continues it.
+- [ ] A vague request ends in a question, and answering it continues the task.
 - [ ] A question can be answered a day later.
 - [ ] Unsupported requests are saved as "not available".
 - [ ] No Lead, Customer or Quotation was changed by any of these tests.
 
-### Phase 4: quote intake
+### Phase 5: quote intake
 
 Build: extraction, full-page dialog, autosave, dictated edits with Undo, Confirm, **Confirm &
 Next**, **Finish all** for drafts.
@@ -328,7 +350,7 @@ Pass when:
 - [ ] A draft reopens from its URL after a refresh and the next day.
 - [ ] **Finish all** leaves unconfirmed drafts in **My Tasks**.
 
-### Phase 5: version bump check
+### Phase 6: version bump check
 
 Build: the compatibility tests, the worktree and restore scripts, `AGENTS.md` upgrade steps.
 
@@ -338,20 +360,18 @@ Pass when:
 - [ ] The restored copy cannot send email.
 - [ ] CI runs from `compat/**` and manually, and has no schedule.
 
-### Phase 6: server and first real use
+### Phase 7: server and first real use
 
-Build: the server setup under **Foundation**, then Phases 0–4 installed on it.
+Build: the server setup under **Foundation**, then Phases 1–5 installed on it.
 
 Pass when:
 - [ ] The site is reachable only through Cloudflare Access, and the domain's email still works.
 - [ ] It comes back by itself after a reboot with the lid closed.
-- [ ] A backup restores onto a different machine, audio included.
+- [ ] A backup restores onto a different machine.
 - [ ] An upgrade and a rollback are rehearsed.
-- [ ] Speech-to-text is fast enough for him on the laptop, and stays so after an hour of use with
-      the lid closed (heat).
 - [ ] He takes a real lead from dictation to a draft Quotation and reports what got in the way.
 
-### Phase 7: explanations
+### Phase 8: explanations
 
 Build: "how do I" answers about the software and code.
 
@@ -361,7 +381,7 @@ Pass when:
 - [ ] The offer is omitted when usage is reported as exhausted.
 - [ ] Accepting an offer starts that task. Asking a question alone changes nothing.
 
-### Phase 8: actions on existing records
+### Phase 9: actions on existing records
 
 Build: perform-mode grants, specific actions, the full review flow.
 
@@ -373,7 +393,7 @@ Pass when:
 - [ ] Next, Back, Undo, Done and Finish all work across several pages and after closing the app.
 - [ ] Change lines match the actual before and after values.
 
-### Phase 9: open release
+### Phase 10: open release
 
 Build: installation docs, data disclosure, second provider adapter.
 
@@ -388,11 +408,15 @@ Then post about it to gauge interest. An upstream PR is not a priority. License:
 Home to-dos, shopping checklist for active jobs, latest estimate and proposal links, proposal
 print format.
 
+Built-in recorder, if Phase 0 or real use shows a need: a paid API such as ElevenLabs Scribe v3
+(1.95% word errors on Artificial Analysis, about $2.50 for 10 hours a month with name hints) or a
+local model on the RTX 3070. It could send client names automatically.
+
 ## Foundation
 
-- Old gaming laptop: back up, check battery, install Ubuntu Server LTS, disable lid suspend,
-  install the NVIDIA driver and container toolkit, use wired networking. Turn off the discrete
-  GPU's gaming modes, cap charging at about 80% if the firmware allows and keep it ventilated.
+- Old gaming laptop: back up, check battery, install Ubuntu LTS (Server if
+  dedicated; Desktop with sleep disabled and a non-admin login if he also uses the laptop), disable lid suspend,
+  use wired networking. Cap charging at about 80% if the firmware allows and keep it ventilated.
 - frappe_docker with a custom image pinned to release tags, containing ERPNext and the mod.
 - Cloudflare Tunnel and Access: email allow list, MFA, token validation on the tunnel, ERPNext
   2FA. Check MX, SPF, DKIM and DMARC records before moving nameservers.
@@ -414,12 +438,12 @@ deployment. Until then, code is read-only.
 
 | Question | Needed by |
 |---|---|
-| Can remaining Codex usage be detected? | Phase 1 (used in 7) |
-| iPad or Android tablet? | Phase 2 |
-| How long should audio be kept? | Phase 2 |
-| Does he usually know the client before dictating? | Phase 4 |
-| Laptop model, storage size and type, battery health, charger? | Phase 6 |
-| Should bulk changes be excluded from automatic actions? | Phase 8 |
+| Can remaining Codex usage be detected? | Phase 2 (used in 8) |
+| Android tablet model and version (Wispr Flow and Superwhisper need 13+)? | Phase 0 |
+| Does he usually know the client before dictating? | Phase 5 |
+| Laptop model, storage size and type, battery health, charger? | Phase 7 |
+| Should bulk changes be excluded from automatic actions? | Phase 9 |
+| Will the laptop be used for anything else? | Phase 7 |
 | Does he want code editing? | Deferred |
 
 ## Assumptions to verify

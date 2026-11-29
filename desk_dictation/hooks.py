@@ -20,4 +20,4 @@ app_include_js = [_asset(f"js/{name}.js") for name in ("recorder", "estimate", "
 app_include_css = [_asset("css/desk_dictation.css")]
 
 # Frappe runs this once a day.
-scheduler_events = {"daily": ["desk_dictation.retention.clear_old_text"]}
+scheduler_events = {"daily": ["desk_dictation.retention.clear_finished"]}

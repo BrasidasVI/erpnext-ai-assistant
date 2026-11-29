@@ -155,7 +155,9 @@ class TestRooms(IntegrationTestCase):
 				("Main kitchen: Backsplash", None, None, None)],
 		)
 		self.assertEqual(view["open_items"], ["Main kitchen: Floor finish"])
-		self.assertIn("Quartz counter, ten feet", view["text"])
+		# What was said is gone once the room is confirmed; the reviewed answers stay.
+		self.assertEqual((view["text"], room.get(first["name"])["said"]), ("", ""))
+		self.assertEqual(self.answers(room.get(first["name"]))["Countertop"], "Quartz")
 		second = self.make("tile floor", said(q3="Tile"))
 		self.assertEqual([r["rooms"] for r in room.open_estimates()], [["Main kitchen"]])
 		self.assertEqual(room.confirm(second["name"], second["revision"], quote)["quote_draft"], quote)

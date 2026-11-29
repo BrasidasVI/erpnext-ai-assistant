@@ -119,7 +119,7 @@ class QuoteReview {
 				<div class="quote-review__lines"></div>
 				<div class="quote-review__total"></div>
 			</div>`);
-		this.body.find(".quote-review__text").text(draft.text || "");
+		this.body.find(".quote-review__text").text(draft.text || "").parent().toggle(Boolean(draft.text));
 		this.make_contact();
 		draft.lines.forEach((line) => this.make_line(line));
 		this.make_notices();

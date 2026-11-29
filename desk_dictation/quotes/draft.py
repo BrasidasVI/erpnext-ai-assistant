@@ -8,6 +8,7 @@ from frappe import _
 from frappe.utils import cint, flt, strip_html
 
 from desk_dictation.quotes.prices import add_prices
+from desk_dictation.retention import clear_finished
 
 CONTACT = {"contact_name": 140, "phone": 40, "email": 140, "address": 1000, "notes": 4000}
 LINE = ("description", "item", "qty", "uom", "rate")
@@ -119,7 +120,7 @@ def view(doc) -> dict:
 		lines=lines,
 		party_title=_party_title(doc),
 		missing=[m for m in (doc.missing or "").split("\n") if m],
-		text="\n\n".join([*_said(doc), *rooms["said"]]),
+		text="\n\n".join(text for text in [*_said(doc), *rooms["said"]] if text),
 		rooms=rooms["rooms"],
 		open_items=rooms["open_items"],
 		changed=[c["path"] for c in last_edit] if last_edit else [],
@@ -207,11 +208,10 @@ def next_draft(doc):
 
 
 def finish_task(doc):
-	if not doc.dictation_task:
-		return
-	if not frappe.db.exists("Quote Draft", {"dictation_task": doc.dictation_task, "status": "Open"}):
+	if doc.dictation_task and not frappe.db.exists("Quote Draft", {"dictation_task": doc.dictation_task, "status": "Open"}):
 		done = frappe.db.exists("Quote Draft", {"dictation_task": doc.dictation_task, "status": "Confirmed"})
 		frappe.db.set_value("Dictation Task", doc.dictation_task, "status", "Done" if done else "Discarded")
+	clear_finished()
 
 
 # --- dictated edits -------------------------------------------------------

@@ -33,7 +33,7 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 - **5% GST** by default. No rounding in his breakdown; rounding on the quote is open.
 - **AI provider:** he accepts sending text to one, or the assistant cannot work. Claude is the alternative
   to suggest. Letting his business use it needs its own supported sign-in; not designed yet.
-- **Text is kept 3 months.** ERPNext records are the lasting version.
+- **Transcripts are deleted once the review is confirmed.** They only lead to the records, which stay.
 
 Working name: `desk-dictation` (app module `desk_dictation`). Plans live in this repo: active ones
 in `plans/`, finished ones in `plans/completed/`.
@@ -285,8 +285,8 @@ The Quotation stays a draft. He submits and sends it through the normal screens.
 - Dictation statuses: draft, sent, failed, discarded.
 - Task statuses: processing, needs input, needs review, done, failed, discarded.
 - All records are included in backups.
-- What was said is deleted after 3 months (`retention.py`), except behind anything unfinished. The ERPNext
-  records stay. Text in older backups goes when those backups do.
+- What was said is deleted when its review is confirmed, discarded or dismissed (`retention.py`). It stays while
+  anything made from it is unfinished. Text in older backups goes when those backups do.
 
 ## Version bumps
 
@@ -478,6 +478,18 @@ Pass when:
 - [ ] He takes a real lead from dictation to a draft Quotation and reports what got in the way.
 
 ### Phase 8: explanations
+
+Sources, in order:
+1. **ERPNext's own manual** (docs.frappe.io): an index at `/erpnext/llms.txt` with 758 pages, each as Markdown by
+   adding `.md`. The Frappe Framework has its own index. Keep a dated copy on his server, refreshed on version
+   bumps, with two gateway tools: search the manual and read a page. The AI then needs no internet access.
+2. **The installed site** (record fields and labels, through the existing tools). The manual has one current
+   edition, not one per version, so menus and field names are checked against what is installed.
+3. **This app's own help**: one page, because the manual does not cover it.
+4. **Source code** only when those do not answer.
+
+Every answer links to the page it came from, and says so when the manual does not cover the question. The
+license of the manual's text was not found: do not put copies in this repo.
 
 Build: "how do I" answers about the software and code.
 

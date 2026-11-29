@@ -6,6 +6,7 @@ from frappe.utils import cint
 
 from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue
 from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
+from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import room as rooms
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
@@ -220,4 +221,5 @@ def dismiss(task: str):
 	if row.status not in ("Needs Input", "Failed", "Not Available"):
 		frappe.throw(_("This task cannot be dismissed now"))
 	frappe.db.set_value("Dictation Task", row.name, {"status": "Discarded"})
+	clear_finished()
 	return {"status": "Discarded"}

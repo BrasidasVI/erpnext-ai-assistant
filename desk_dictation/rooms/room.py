@@ -8,6 +8,7 @@ from frappe import _
 from frappe.utils import cint, strip_html
 
 from desk_dictation.quotes import draft as drafts
+from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import questions, rules
 
 STATES = ("", "verify", "na")
@@ -135,6 +136,7 @@ def discard(name: str):
 def _finish(doc, status):
 	for task in frappe.get_all("Dictation Task", {"room": doc.name, "kind": "Room"}, pluck="name"):
 		frappe.db.set_value("Dictation Task", task, {"status": status, "grant_hash": None})
+	clear_finished()
 
 
 # --- from the assistant ------------------------------------------------------
@@ -325,5 +327,5 @@ def for_quote(quote_draft: str) -> dict:
 	return {
 		"rooms": [{"name": r.name, "title": r.title} for r in rooms],
 		"open_items": open_items,
-		"said": [f"{r.title}: {r.said}" for r in rooms],
+		"said": [f"{r.title}: {r.said}" for r in rooms if r.said],
 	}

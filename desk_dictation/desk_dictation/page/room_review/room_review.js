@@ -111,7 +111,7 @@ class RoomReview {
 				</div>
 				<div class="room-review__sections room-review__main"></div>
 			</div>`);
-		this.body.find(".room-review__text").text(room.said || "");
+		this.body.find(".room-review__text").text(room.said || "").parent().toggle(Boolean(room.said));
 		this.body.find(".room-review__title").val(room.title).on("input", () => this.changed());
 		this.body.find(".room-review__notes").val(room.notes || "").on("input", () => this.changed());
 		let section = null;

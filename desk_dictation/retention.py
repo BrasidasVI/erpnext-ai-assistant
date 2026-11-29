@@ -1,36 +1,35 @@
-"""Deletes what was said after a while. The ERPNext records made from it stay."""
+"""Deletes what was said once its review is finished. The reviewed records stay."""
 
 import frappe
-from frappe.utils import add_months, now_datetime
 
-KEEP_MONTHS = 3
 # Still listed in My Tasks, so the words may be the only copy.
 WAITING = ("Queued", "Processing", "Needs Input", "Needs Review", "Failed", "Not Available")
 
 
-def clear_old_text():
-	"""Daily. Text behind anything unfinished is kept until that is finished or dismissed."""
-	old = {"creation": ("<", add_months(now_datetime(), -KEEP_MONTHS))}
-	open_quotes = frappe.get_all("Quote Draft", {"status": "Open"}, ["name", "dictation", "dictation_task"])
-	quotes = {q.name for q in open_quotes}
-	keep = {q.dictation for q in open_quotes}
-	rooms = []
-	for room in frappe.get_all("Room Walkthrough", fields=["name", "status", "dictation", "quote_draft", "creation"]):
-		if room.status == "Open" or room.quote_draft in quotes:
-			keep.add(room.dictation)
-			rooms.append(room.name)
-	tasks = frappe.get_all("Dictation Task", fields=["name", "dictation", "status", "room", "quote_draft"])
+def clear_finished():
+	"""Runs after each confirm, discard or dismiss, and daily in case one was missed."""
+	for name in frappe.get_all("Room Walkthrough", {"status": ("!=", "Open"), "said": ("!=", "")}, pluck="name"):
+		frappe.db.set_value("Room Walkthrough", name, {"said": "", "before_edit": None}, update_modified=False)
+	names = frappe.get_all("Dictation", {"text": ("!=", "")}, pluck="name")
+	if not names:
+		return
+	open_rooms = set(frappe.get_all("Room Walkthrough", {"status": "Open"}, pluck="name"))
+	open_quotes = set(frappe.get_all("Quote Draft", {"status": "Open"}, pluck="name"))
+	made = {"dictation": ("in", names)}
+	tasks = frappe.get_all("Dictation Task", made, ["name", "dictation", "kind", "status", "room", "quote_draft"])
+	quotes = frappe.get_all("Quote Draft", made, ["name", "dictation"])
+	rooms = frappe.get_all("Room Walkthrough", made, ["name", "dictation"])
+	keep = {q.dictation for q in quotes if q.name in open_quotes} | {r.dictation for r in rooms if r.name in open_rooms}
+	# Scope tasks work from the reviewed room, not from what was said.
 	for task in tasks:
-		if task.status in WAITING or task.room in rooms or task.quote_draft in quotes:
+		if task.kind != "Scope" and (task.status in WAITING or task.room in open_rooms or task.quote_draft in open_quotes):
 			keep.add(task.dictation)
-	has_task = {t.dictation for t in tasks}
-	for name in frappe.get_all("Dictation", {**old, "text": ("!=", "")}, pluck="name"):
-		# Without a task nothing was made from it yet.
-		if name in keep or name not in has_task:
+	worked_on = {row.dictation for row in [*tasks, *rooms]}  # otherwise nothing was made from it yet
+	for name in names:
+		if name not in worked_on or name in keep:
 			continue
 		frappe.db.set_value("Dictation", name, "text", "", update_modified=False)
-		for task in (t.name for t in tasks if t.dictation == name):
-			blank = {"input": None, "conversation": None, "result": None, "question": None}
-			frappe.db.set_value("Dictation Task", task, blank, update_modified=False)
-	for name in frappe.get_all("Room Walkthrough", {**old, "name": ("not in", rooms or [""]), "said": ("!=", "")}, pluck="name"):
-		frappe.db.set_value("Room Walkthrough", name, {"said": "", "before_edit": None}, update_modified=False)
+		for task in tasks:
+			if task.dictation == name and task.status not in WAITING:
+				blank = {"input": None, "conversation": None, "result": None, "question": None}
+				frappe.db.set_value("Dictation Task", task.name, blank, update_modified=False)

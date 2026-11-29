@@ -1,0 +1,225 @@
+"""The only way the AI can see ERPNext: a small MCP server with read tools.
+
+Each call needs a task's short-lived grant, runs as the person who dictated, and runs in a
+read-only database transaction. It reuses Frappe's own MCP read tools, so Frappe's MCP server can
+stay switched off.
+"""
+
+import hashlib
+import json
+
+import frappe
+from frappe.permissions import SYSTEM_USER_ROLE
+from frappe.utils import now_datetime
+from frappe.utils.response import json_handler
+from werkzeug.wrappers import Response
+
+PROTOCOL = "2025-11-25"
+READ_TOOLS = ("search_doctypes", "get_doctype_schema", "list_documents", "get_document", "count_documents")
+SCREEN_TOOL = {
+	"name": "get_screen_context",
+	"description": "The page and record that were open when the user started dictating.",
+	"inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+	"annotations": {"readOnlyHint": True},
+}
+MAX_LIST = 50
+MAX_REPLY = 60_000
+# Accounts, credentials, logs and this app's own records. Record types with a password field are
+# refused as well.
+BLOCKED_MODULES = {"Integrations", "Email", "Desk Dictation", "Social"}
+BLOCKED = {
+	"User", "User Permission", "Session Default Settings", "DefaultValue", "Access Log", "Activity Log",
+	"API Request Log", "Error Log", "Version", "Deleted Document", "Data Import", "Prepared Report",
+	"Server Script", "Client Script", "System Settings", "Log Settings", "Scheduled Job Log", "File",
+	"System Console", "Recorder", "Route History", "Communication", "Singles",
+}
+
+
+class Refused(Exception):
+	pass
+
+
+def hash_grant(grant: str) -> str:
+	return hashlib.sha256(grant.encode()).hexdigest()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
+def mcp():
+	request = frappe.request
+	if request.method != "POST":
+		return _reply(None, 405)
+	task = _task_for_grant(request.headers.get("X-Dictation-Grant") or "")
+	if not task:
+		return _reply({"error": "invalid grant"}, 401)
+	payload = request.get_json(silent=True)
+	if not isinstance(payload, dict) or not isinstance(payload.get("method"), str):
+		return _reply({"error": "bad request"}, 400)
+	if "id" not in payload:
+		return _reply(None, 202)
+	params = payload.get("params") or {}
+	body = {"jsonrpc": "2.0", "id": payload["id"]}
+	method = payload["method"]
+	if method == "initialize":
+		body["result"] = {
+			"protocolVersion": PROTOCOL,
+			"capabilities": {"tools": {"listChanged": False}},
+			"serverInfo": {"name": "erp", "version": "1"},
+		}
+	elif method == "ping":
+		body["result"] = {}
+	elif method == "tools/list":
+		body["result"] = {"tools": [t.definition() for t in _tools().values()] + [SCREEN_TOOL]}
+	elif method == "tools/call" and isinstance(params, dict):
+		body["result"] = call_tool(task, params.get("name"), params.get("arguments") or {})
+	else:
+		body["error"] = {"code": -32601, "message": "Not available"}
+	return _reply(body)
+
+
+def _task_for_grant(grant: str):
+	if len(grant) < 32:
+		return None
+	return frappe.db.get_value(
+		"Dictation Task",
+		{"grant_hash": hash_grant(grant), "status": "Processing", "grant_expires": (">", now_datetime())},
+		["name", "owner", "dictation"],
+		as_dict=True,
+	)
+
+
+def _tools() -> dict:
+	from frappe.mcp import tools
+
+	return {t.name: t for t in tools.registry() if t.name in READ_TOOLS}
+
+
+def call_tool(task, name, arguments) -> dict:
+	tools = _tools()
+	if name != "get_screen_context" and name not in tools:
+		return _error("This tool is not available")
+	if not isinstance(arguments, dict):
+		return _error("Invalid arguments")
+	before = frappe.session.user
+	try:
+		if not frappe.db.get_value("User", task.owner, "enabled"):
+			raise Refused("Not permitted")
+		with frappe.db.read_only():
+			frappe.set_user(task.owner)
+			if SYSTEM_USER_ROLE not in frappe.get_roles():
+				raise Refused("Not permitted")
+			if name == "get_screen_context":
+				value = frappe.db.get_value(
+					"Dictation", task.dictation, ["route", "screen_doctype", "screen_name"], as_dict=True
+				)
+				result = _text(value or {})
+			else:
+				_check(name, arguments)
+				result = _run(tools[name], arguments)
+	except Refused as error:
+		result = _error(str(error))
+	except frappe.PermissionError:
+		result = _error("Not permitted")
+	except frappe.DoesNotExistError:
+		result = _error("Not found")
+	except Exception:
+		# Details could contain data the user may not see.
+		result = _error("The tool failed. Check the arguments.")
+	finally:
+		frappe.set_user(before)
+		frappe.clear_messages()
+	if len(json.dumps(result)) > MAX_REPLY:
+		return _error("Too much data. Ask for fewer records or fields.")
+	return result
+
+
+def _run(tool, arguments) -> dict:
+	from frappe.mcp.tools import call
+
+	if tool.name == "search_doctypes":
+		arguments = {**arguments, "limit": min(int(arguments.get("limit") or MAX_LIST), MAX_LIST)}
+	result = call({"name": tool.name, "arguments": arguments})
+	# One copy of the data is enough.
+	result.pop("structuredContent", None)
+	if tool.name == "get_document" and not result.get("isError"):
+		result["content"] = result["content"][:1]
+	return result
+
+
+def _check(name: str, arguments: dict):
+	if name == "search_doctypes":
+		return
+	doctype = arguments.get("doctype")
+	if not isinstance(doctype, str) or not frappe.db.exists("DocType", doctype):
+		raise Refused("Unknown record type")
+	meta = frappe.get_meta(doctype)
+	if doctype in BLOCKED or meta.module in BLOCKED_MODULES or meta.istable or meta.get("is_virtual"):
+		raise Refused("This record type is not available")
+	for child in [meta, *[frappe.get_meta(f.options) for f in meta.get_table_fields()]]:
+		if any(f.fieldtype == "Password" for f in child.fields):
+			raise Refused("This record type is not available")
+	if name in ("get_doctype_schema", "get_document"):
+		return
+	allowed = {f.fieldname for f in meta.fields if f.fieldtype not in frappe.model.no_value_fields}
+	allowed |= {"name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"}
+	_check_filters(arguments.get("filters"), allowed)
+	if name == "list_documents":
+		# Plain field names only: no joins, functions or other tables.
+		for field in arguments.get("fields") or []:
+			if field not in allowed and field != "*":
+				raise Refused(f"Unknown field: {str(field)[:60]}")
+		if order := arguments.get("order_by"):
+			for part in str(order).split(","):
+				words = part.split()
+				if not words or words[0] not in allowed or len(words) > 2 or (
+					len(words) == 2 and words[1].lower() not in ("asc", "desc")
+				):
+					raise Refused("Unsupported order_by")
+		limit = arguments.get("limit", 20)
+		if not isinstance(limit, int) or limit > MAX_LIST:
+			raise Refused(f"limit can be at most {MAX_LIST}")
+
+
+def _check_filters(filters, allowed: set):
+	if not filters:
+		return
+	if isinstance(filters, dict):
+		conditions = [
+			[field, *value] if isinstance(value, list) and len(value) == 2 else [field, "=", value]
+			for field, value in filters.items()
+		]
+	elif isinstance(filters, list):
+		conditions = filters
+	else:
+		raise Refused("Unsupported filters")
+	operators = {"=", "!=", "like", "not like", "in", "not in", ">", "<", ">=", "<=", "is", "between"}
+	for condition in conditions:
+		if (
+			not isinstance(condition, list)
+			or len(condition) != 3
+			or condition[0] not in allowed
+			or str(condition[1]).lower() not in operators
+			or not _plain(condition[2])
+		):
+			raise Refused('Use filters like {"field": value} or [["field", "like", "%text%"]]')
+
+
+def _plain(value) -> bool:
+	if isinstance(value, list):
+		return all(isinstance(v, str | int | float | bool | None) for v in value)
+	return isinstance(value, str | int | float | bool | None)
+
+
+def _text(value) -> dict:
+	return {"content": [{"type": "text", "text": json.dumps(value, default=json_handler)}], "isError": False}
+
+
+def _error(message: str) -> dict:
+	return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+def _reply(body, status=200):
+	return Response(
+		json.dumps(body, default=json_handler) if body is not None else "",
+		status=status,
+		mimetype="application/json",
+	)

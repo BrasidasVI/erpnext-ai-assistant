@@ -1,7 +1,7 @@
 # Desk Dictation
 
 A custom Frappe app that adds voice dictation to ERPNext. Record or type, review, Send. Sending saves
-the text; nothing acts on it yet. See [plans/voice-assistant.md](plans/voice-assistant.md). Finished
+the text; an optional assistant can work out the task but changes nothing. See [plans/voice-assistant.md](plans/voice-assistant.md). Finished
 plans move to `plans/completed/`.
 
 ## Local test site
@@ -24,3 +24,9 @@ Use made-up data only. The Administrator password is in `dev/.env`.
   that service.
 - A laptop with the NVIDIA Container Toolkit uses `compose.gpu.yaml` automatically. Cards that support it
   can set `STT_COMPUTE_TYPE=int8_float16`.
+
+## Assistant (testing)
+
+`dev/runner.sh` works out sent dictations with the Claude CLI under your own login. It reads through a
+gateway that cannot write and puts results in **Dictation Task**. Nothing else in ERPNext changes.
+`RUNNER_PROVIDER=codex` uses Codex; that path has not been run with a signed-in account.

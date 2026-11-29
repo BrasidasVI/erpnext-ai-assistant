@@ -1,7 +1,7 @@
 # Voice Assistant for ERPNext
 
-Status: the dictation box, recorder, local speech server and Send are built (local only, not
-committed or hosted). Nothing acts on sent text yet.
+Status: the dictation box, recorder, local speech server and Send are built (local only, not hosted). The headless step
+(Phase 2) works with the Claude CLI for testing. Nothing is written to ERPNext business records yet.
 Last updated: 2026-11-28
 
 ## Goal
@@ -51,8 +51,8 @@ in `plans/`, finished ones in `plans/completed/`.
 ERPNext + Frappe (stock, pinned tags)
 └─ voice app: button, dialogs, task records, policy checks, writes
      ├─ speech server container (Whisper)
-     └─ Codex runner container
-          └─ reads through: read-only proxy ─> Frappe MCP ─> ERPNext
+     └─ read-only gateway (in the app) <─ runner ─ AI CLI
+          the runner asks for work, so it needs no open port
 ```
 
 - **Platform:** `v16.61.0`, which needs Frappe >=16.60.0,<17. Do not build on `develop`.
@@ -130,14 +130,16 @@ content, so it could see client records. Check each app's privacy settings.
 
 - Codex may read anything the dictating user can read, without prompts.
 - Never readable: passwords, API tokens, `site_config.json`, encryption keys.
-- Access goes through a proxy in front of Frappe's built-in MCP server (`/api/v2/mcp`). The proxy
-  holds the user's token and allows only record type discovery, schema, list, count and get tools,
-  plus `get_screen_context`. Create, update, delete and method calls are blocked.
-- The runner cannot reach ERPNext except through the proxy.
+- Access goes through a gateway in the app, which reuses Frappe's MCP read tools: record type search,
+  schema, list, count and get, plus `get_screen_context`. No write or method tool exists in it.
+- Each task gets a random grant that lasts 6 minutes and ends with the task. Calls run as the person
+  who dictated, in a read-only database transaction. No user API key is stored.
+- The runner can reach ERPNext only with its own token and the grant. On the laptop, its container's
+  network must allow only the gateway and the AI provider.
 - ERPNext and Frappe source are mounted read-only, without site files.
 - Send likely client matches and relevant catalog items up front to reduce round trips.
-- Frappe's guide says MCP is enabled by default on new sites. Keep it off (System Settings >
-  AI Agents) until the proxy is in place.
+- Frappe's MCP server is on by default on new sites and can write. Turn it off (System Settings > AI
+  Agents). The gateway does not need it.
 
 ### Perform mode
 
@@ -217,7 +219,7 @@ The Quotation stays a draft. He submits and sends it through the normal screens.
 | Record | Holds |
 |---|---|
 | Dictation | Draft and sent text, screen snapshot |
-| Task | Type, status, pending question, result, links, before/after values |
+| Dictation Task (ERPNext already has a Task) | Type, status, pending question, result, links, before/after values |
 | Quote Draft | Extracted fields, manual edits, revisions |
 
 - Dictation statuses: draft, sent, failed, discarded.
@@ -240,7 +242,7 @@ isolates code, so each check also needs a running site.
 Compatibility tests cover only where the mod touches upstream:
 
 - The button loads and stays in place across page changes.
-- The MCP tools used by the proxy exist with the same inputs, and writes are still blocked.
+- The MCP tools used by the gateway exist with the same inputs, and writes are still blocked.
   Watch this most: Frappe's MCP server is new.
 - The Lead and Quotation fields we use exist, and their required fields have not changed.
 - A saved sample transcript becomes a draft Quotation using the fake AI adapter.
@@ -294,7 +296,7 @@ Pass when:
 ### Phase 1: app skeleton and test stack
 
 Built so far: skeleton, stack, Dictation record, speech provider interface with a fake. Remaining:
-Task and Quote Draft records, AI provider interface, CI workflow.
+Quote Draft record, CI workflow.
 
 Build: app skeleton in this repo, disposable Docker stack on pinned tags, the three record
 types, provider interfaces with fake adapters, CI.
@@ -307,19 +309,27 @@ Pass when:
 
 ### Phase 2: headless proof
 
-Build: Codex runner container, read-only proxy, output schema. No interface.
+Built: Dictation Task record, queue, gateway, output schema, runner with Claude and Codex adapters.
+Seven made-up dictations gave the expected result with the Claude CLI, including a misheard client
+name, "this client", several tasks in one, a vague request and instructions hidden in a record.
+
+Still open: a signed-in Codex run, the runner container with a restricted network, and Codex's own
+read-only shell (it must find nothing to read in that container).
+
+Decided: follow-up turns resend saved state; CLI sessions are not kept.
+
+Build: Codex runner container, read-only gateway, output schema. No interface.
 
 Pass when:
 - [ ] A headless run using the access token works inside Docker with Codex's sandbox on.
 - [ ] MCP calls do not stall waiting for approval.
 - [ ] It reads a client record and requests screen context.
 - [ ] It returns draft JSON that matches the schema.
-- [ ] Create, update, delete and method calls are rejected by the proxy.
+- [ ] Create, update, delete and method calls are rejected by the gateway.
 - [ ] The runner cannot reach ERPNext directly, read site files or read secrets.
 - [ ] A record the user cannot open is not returned.
 
-Decide here: how follow-up turns work (resume the Codex session or resend saved state), and
-whether remaining usage can be detected.
+Decide here: whether remaining usage can be detected.
 
 ### Phase 3: text box and Send
 

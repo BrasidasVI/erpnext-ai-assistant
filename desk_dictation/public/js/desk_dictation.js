@@ -79,6 +79,7 @@
 			root.style.bottom = `${keyboard + Math.max(8, bottom)}px`;
 		}
 
+		let screen = { route: location.pathname };
 		let drag = null;
 		let ignoreClick = false;
 		button.addEventListener("pointerdown", (event) => {
@@ -111,6 +112,11 @@
 			button.setAttribute("aria-expanded", String(open));
 			button.setAttribute("aria-label", open ? "Close dictation box" : "Open dictation box");
 			layout();
+			if (open) {
+				// What "this" means is decided when the box opens.
+				const form = frappe.get_route?.()[0] === "Form" ? window.cur_frm : null;
+				screen = { route: location.pathname, screen_doctype: form?.doctype || "", screen_name: form?.docname || "" };
+			}
 			// Focus inside the tap, or Android will not open the keyboard.
 			if (open) text.focus();
 			else text.blur();
@@ -163,7 +169,7 @@
 			say("Sending…");
 			refresh();
 			try {
-				await call("send", new URLSearchParams({ client_id: saved.id, text: sent, route: location.pathname }));
+				await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen }));
 				text.value = "";
 				store.set(ID, "");
 				say("Sent and saved");

@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 
+from desk_dictation.agent.queue import enqueue
 from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
@@ -53,8 +54,8 @@ def transcribe():
 
 
 @frappe.whitelist(methods=["POST"])
-def send(client_id: str, text: str, route: str = ""):
-	"""Save the reviewed text. Nothing acts on it yet. Sending the same client_id again is harmless."""
+def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", screen_name: str = ""):
+	"""Save the reviewed text and queue it if the assistant is on. Sending a client_id again is harmless."""
 	_require_desk_user()
 	text = (text or "").strip()
 	if not text:
@@ -68,6 +69,7 @@ def send(client_id: str, text: str, route: str = ""):
 		return {"name": name}
 	doc = frappe.new_doc("Dictation")
 	doc.update({"client_id": client_id, "text": text, "route": (route or "")[:500], "status": "Sent"})
+	doc.update({"screen_doctype": (screen_doctype or "")[:140], "screen_name": (screen_name or "")[:140]})
 	try:
 		doc.insert(ignore_permissions=True)
 	except frappe.UniqueValidationError:
@@ -78,4 +80,6 @@ def send(client_id: str, text: str, route: str = ""):
 			raise
 		frappe.clear_messages()
 		return {"name": name}
+	if frappe.get_cached_doc("Dictation Settings").assistant_enabled:
+		enqueue(doc.name)
 	return {"name": doc.name}

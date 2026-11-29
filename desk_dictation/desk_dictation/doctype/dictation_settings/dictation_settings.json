@@ -10,7 +10,9 @@
   "api_key",
   "language",
   "vocabulary",
-  "timeout"
+  "timeout",
+  "assistant_enabled",
+  "runner_token"
  ],
  "fields": [
   {
@@ -58,11 +60,24 @@
    "fieldname": "timeout",
    "fieldtype": "Int",
    "label": "Timeout (seconds)"
+  },
+  {
+   "default": "0",
+   "description": "Sent text is worked out by the AI runner. Nothing is changed in ERPNext.",
+   "fieldname": "assistant_enabled",
+   "fieldtype": "Check",
+   "label": "Assistant Enabled"
+  },
+  {
+   "description": "The same value is given to the runner",
+   "fieldname": "runner_token",
+   "fieldtype": "Password",
+   "label": "Runner Token"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-28 16:00:00.000000",
+ "modified": "2026-11-28 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Dictation Settings",

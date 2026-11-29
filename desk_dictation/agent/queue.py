@@ -1,0 +1,144 @@
+"""What the runner calls: take the next task, give back a result."""
+
+import hmac
+import json
+import secrets
+from datetime import timedelta
+from pathlib import Path
+
+import frappe
+import jsonschema
+from frappe.utils import now_datetime
+
+LEASE_MINUTES = 6
+MAX_ATTEMPTS = 2
+HERE = Path(__file__).parent
+
+
+def _schema() -> dict:
+	return json.loads((HERE / "schema.json").read_text())
+
+
+def enqueue(dictation: str) -> str:
+	doc = frappe.new_doc("Dictation Task")
+	doc.update({"dictation": dictation, "status": "Queued"})
+	return doc.insert(ignore_permissions=True).name
+
+
+def _require_runner():
+	settings = frappe.get_cached_doc("Dictation Settings")
+	expected = settings.get_password("runner_token", raise_exception=False) or ""
+	given = frappe.get_request_header("X-Runner-Token") or ""
+	if (
+		not settings.assistant_enabled
+		or len(expected) < 32
+		or not hmac.compare_digest(expected.encode(), given.encode())
+	):
+		frappe.throw("Not permitted", frappe.PermissionError)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def claim():
+	_require_runner()
+	return _claim()
+
+
+def _claim():
+	from desk_dictation.agent.gateway import hash_grant
+
+	now = now_datetime()
+	rows = frappe.db.sql(
+		"""select name, dictation, attempts from `tabDictation Task`
+		where status = 'Queued' or (status = 'Processing' and grant_expires < %s)
+		order by creation limit 1 for update skip locked""",
+		now,
+		as_dict=True,
+	)
+	if not rows:
+		return {}
+	row = rows[0]
+	if row.attempts >= MAX_ATTEMPTS:
+		_update(row.name, status="Failed", error="The AI runner did not finish.", grant_hash=None)
+		return {}
+	grant = secrets.token_urlsafe(32)
+	_update(
+		row.name,
+		status="Processing",
+		attempts=row.attempts + 1,
+		grant_hash=hash_grant(grant),
+		grant_expires=now + timedelta(minutes=LEASE_MINUTES),
+	)
+	return {
+		"task": row.name,
+		"grant": grant,
+		"text": frappe.db.get_value("Dictation", row.dictation, "text"),
+		"prompt": (HERE / "prompt.md").read_text(),
+		"schema": _schema(),
+	}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def complete(task: str, grant: str, result: str | None = None, error: str | None = None):
+	_require_runner()
+	return _complete(task, grant, result, error)
+
+
+def _complete(task: str, grant: str, result: str | None = None, error: str | None = None):
+	from desk_dictation.agent.gateway import _task_for_grant
+
+	row = _task_for_grant(grant)
+	# A late reply from an earlier attempt must not replace a newer one.
+	if not row or row.name != task:
+		frappe.throw("Not permitted", frappe.PermissionError)
+	if error or not result:
+		_update(task, status="Failed", error=(error or "No result")[:500], grant_hash=None)
+		return {"status": "Failed"}
+	try:
+		if len(result) > 100_000:
+			raise ValueError
+		data = json.loads(result)
+		jsonschema.validate(data, _schema())
+	except (ValueError, jsonschema.ValidationError):
+		_update(task, status="Failed", error="The AI reply did not match the expected form.", grant_hash=None)
+		return {"status": "Failed"}
+	_check_records(data, row.owner)
+	kinds = {t["kind"] for t in data["tasks"]}
+	if data["question"]:
+		status = "Needs Input"
+	elif not kinds or kinds <= {"unsupported", "change_record", "explain"}:
+		status = "Not Available"
+	else:
+		status = "Needs Review"
+	_update(
+		task,
+		status=status,
+		question=data["question"],
+		summary="; ".join(t["summary"] for t in data["tasks"])[:500],
+		result=json.dumps(data, indent=1),
+		grant_hash=None,
+	)
+	return {"status": status}
+
+
+def _check_records(data: dict, user: str):
+	"""Drop records and items the AI named that do not exist or that the user cannot read."""
+
+	def readable(doctype, name):
+		return bool(
+			name
+			and frappe.db.exists(doctype, name)
+			and frappe.has_permission(doctype, "read", doc=name, user=user)
+		)
+
+	for task in data["tasks"]:
+		client = task["client"]
+		if client and (client["record"] or client["match"] == "certain"):
+			if client["doctype"] not in ("Lead", "Customer") or not readable(client["doctype"], client["record"]):
+				client.update(match="none", doctype=None, record=None)
+		for line in task["lines"]:
+			if line["item"] and not readable("Item", line["item"]):
+				line["item"] = None
+
+
+def _update(task: str, **values):
+	frappe.db.set_value("Dictation Task", task, values)

@@ -1,0 +1,56 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tasks", "question"],
+  "properties": {
+    "question": {
+      "type": ["string", "null"],
+      "description": "One short question when the request cannot be understood without an answer, else null"
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "summary", "client", "lines", "notes", "missing"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["lead", "lead_and_estimate", "estimate", "explain", "change_record", "unsupported"]
+          },
+          "summary": { "type": "string" },
+          "client": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["spoken_name", "match", "doctype", "record", "phone", "email", "address"],
+            "properties": {
+              "spoken_name": { "type": ["string", "null"] },
+              "match": { "type": "string", "enum": ["certain", "possible", "none"] },
+              "doctype": { "type": ["string", "null"] },
+              "record": { "type": ["string", "null"], "description": "The exact name returned by a tool" },
+              "phone": { "type": ["string", "null"] },
+              "email": { "type": ["string", "null"] },
+              "address": { "type": ["string", "null"] }
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["description", "qty", "unit", "item"],
+              "properties": {
+                "description": { "type": "string" },
+                "qty": { "type": ["number", "null"] },
+                "unit": { "type": ["string", "null"] },
+                "item": { "type": ["string", "null"], "description": "Item code returned by a tool, else null" }
+              }
+            }
+          },
+          "notes": { "type": ["string", "null"] },
+          "missing": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

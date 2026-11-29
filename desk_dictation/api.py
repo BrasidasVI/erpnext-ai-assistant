@@ -66,7 +66,7 @@ def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", s
 		frappe.throw(_("Invalid request"))
 	existing = {"client_id": client_id, "owner": frappe.session.user}
 	if name := frappe.db.get_value("Dictation", existing):
-		return {"name": name}
+		return _sent(name)
 	doc = frappe.new_doc("Dictation")
 	doc.update({"client_id": client_id, "text": text, "route": (route or "")[:500], "status": "Sent"})
 	doc.update({"screen_doctype": (screen_doctype or "")[:140], "screen_name": (screen_name or "")[:140]})
@@ -79,7 +79,28 @@ def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", s
 		if not name:
 			raise
 		frappe.clear_messages()
-		return {"name": name}
+		return _sent(name)
 	if frappe.get_cached_doc("Dictation Settings").assistant_enabled:
-		enqueue(doc.name)
-	return {"name": doc.name}
+		draft = screen_name if screen_doctype == "Quote Draft" else None
+		if draft and frappe.db.get_value("Quote Draft", {"name": draft, "owner": frappe.session.user, "status": "Open"}):
+			enqueue(doc.name, kind="Edit", quote_draft=draft)
+		else:
+			enqueue(doc.name)
+	return _sent(doc.name)
+
+
+def _sent(name: str) -> dict:
+	task = frappe.db.get_value("Dictation Task", {"dictation": name}, "name", order_by="creation")
+	return {"name": name, "task": task}
+
+
+@frappe.whitelist()
+def task_status(dictation: str):
+	"""How the tasks from one dictation are going. Only the sender can ask."""
+	_require_desk_user()
+	mine = {"dictation": dictation, "owner": frappe.session.user}
+	tasks = frappe.get_all(
+		"Dictation Task", mine, ["name", "kind", "status", "summary", "question", "error"], order_by="creation"
+	)
+	drafts = frappe.get_all("Quote Draft", {**mine, "status": "Open"}, pluck="name", order_by="creation")
+	return {"tasks": tasks, "drafts": drafts}

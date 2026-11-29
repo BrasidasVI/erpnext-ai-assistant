@@ -10,18 +10,25 @@ import frappe
 import jsonschema
 from frappe.utils import now_datetime
 
+from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
+
 LEASE_MINUTES = 6
 MAX_ATTEMPTS = 2
 HERE = Path(__file__).parent
 
 
-def _schema() -> dict:
-	return json.loads((HERE / "schema.json").read_text())
+FILES = {"Intake": ("prompt.md", "schema.json"), "Edit": ("prompt_edit.md", "schema_edit.json")}
 
 
-def enqueue(dictation: str) -> str:
+def _schema(kind: str) -> dict:
+	return json.loads((HERE / FILES[kind][1]).read_text())
+
+
+def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None) -> str:
 	doc = frappe.new_doc("Dictation Task")
-	doc.update({"dictation": dictation, "status": "Queued"})
+	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text})
+	if owner:
+		doc.owner = owner
 	return doc.insert(ignore_permissions=True).name
 
 
@@ -48,7 +55,7 @@ def _claim():
 
 	now = now_datetime()
 	rows = frappe.db.sql(
-		"""select name, dictation, attempts from `tabDictation Task`
+		"""select name, dictation, attempts, kind, quote_draft, input from `tabDictation Task`
 		where status = 'Queued' or (status = 'Processing' and grant_expires < %s)
 		order by creation limit 1 for update skip locked""",
 		now,
@@ -68,13 +75,17 @@ def _claim():
 		grant_hash=hash_grant(grant),
 		grant_expires=now + timedelta(minutes=LEASE_MINUTES),
 	)
-	return {
+	kind = row.kind or "Intake"
+	job = {
 		"task": row.name,
 		"grant": grant,
-		"text": frappe.db.get_value("Dictation", row.dictation, "text"),
-		"prompt": (HERE / "prompt.md").read_text(),
-		"schema": _schema(),
+		"text": row.input or frappe.db.get_value("Dictation", row.dictation, "text"),
+		"prompt": (HERE / FILES[kind][0]).read_text(),
+		"schema": _schema(kind),
 	}
+	if kind == "Edit":
+		job["draft"] = draft_for_ai(row.quote_draft)
+	return job
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -97,10 +108,12 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		if len(result) > 100_000:
 			raise ValueError
 		data = json.loads(result)
-		jsonschema.validate(data, _schema())
+		jsonschema.validate(data, _schema(row.kind or "Intake"))
 	except (ValueError, jsonschema.ValidationError):
 		_update(task, status="Failed", error="The AI reply did not match the expected form.", grant_hash=None)
 		return {"status": "Failed"}
+	if row.kind == "Edit":
+		return _complete_edit(task, row, data)
 	_check_records(data, row.owner)
 	kinds = {t["kind"] for t in data["tasks"]}
 	if data["question"]:
@@ -114,6 +127,25 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		status=status,
 		question=data["question"],
 		summary="; ".join(t["summary"] for t in data["tasks"])[:500],
+		result=json.dumps(data, indent=1),
+		grant_hash=None,
+	)
+	if status == "Needs Review":
+		make_drafts(task, row.dictation, row.owner, data["tasks"])
+	return {"status": status}
+
+
+def _complete_edit(task, row, data):
+	said = row.input or frappe.db.get_value("Dictation", row.dictation, "text")
+	count = apply_edit(row.quote_draft, data["changes"], said)
+	if other := (data["other_request"] or "").strip():
+		enqueue(row.dictation, text=other[:5000], owner=row.owner)
+	status = "Needs Input" if data["question"] and not count else "Done"
+	_update(
+		task,
+		status=status,
+		question=data["question"],
+		summary=f"{count} change(s) to a quote draft",
 		result=json.dumps(data, indent=1),
 		grant_hash=None,
 	)

@@ -1,20 +1,21 @@
-/* Above Frappe dialogs (1050) so the box can be used while one is open. */
-.dd-root { position: fixed; z-index: 1100; bottom: 16px; display: flex; align-items: flex-end; gap: 8px; max-width: calc(100vw - 32px); }
-.dd-root[data-side="left"] { left: 16px; }
-.dd-root[data-side="right"] { right: 16px; flex-direction: row-reverse; }
-.dd-button { flex: none; width: 56px; height: 56px; border: 0; border-radius: 28px; background: #1f5eff; color: #fff; font-size: 24px; box-shadow: 0 2px 10px rgb(0 0 0 / 30%); cursor: pointer; touch-action: none; }
-.dd-panel { width: 0; overflow: hidden; visibility: hidden; border-radius: 12px; background: var(--surface-base, #fff); color: var(--text-color, #1f272e); box-shadow: 0 4px 24px rgb(0 0 0 / 25%); transition: width 160ms ease-out; }
-.dd-root.dd-open .dd-panel { width: min(560px, calc(100vw - 96px)); visibility: visible; }
-.dd-inner { box-sizing: border-box; width: min(560px, calc(100vw - 96px)); padding: 12px; }
-.dd-inner label { display: block; margin: 0 0 6px; font-size: 13px; font-weight: 600; }
-/* 16px: smaller text makes some browsers zoom on focus. */
-.dd-text { display: block; box-sizing: border-box; width: 100%; height: 120px; padding: 10px; border: 1px solid #8d99a6; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical; }
-.dd-text:focus { outline: 2px solid #1f5eff; outline-offset: 1px; }
-.dd-status { min-height: 20px; margin-top: 6px; font-size: 13px; }
-.dd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.dd-actions button { min-height: 44px; padding: 0 16px; border: 1px solid #8d99a6; border-radius: 8px; background: transparent; color: inherit; font-size: 15px; }
-.dd-actions .dd-send { margin-left: auto; border-color: #1f5eff; background: #1f5eff; color: #fff; }
-.dd-actions button:disabled { opacity: 0.5; }
-.dd-root.dd-recording .dd-button, .dd-root.dd-recording .dd-record { border-color: #c62828; background: #c62828; color: #fff; }
+/* Built on Frappe's Espresso tokens and components, so it follows the theme. */
+/* Above Frappe dialogs (1050) so the box works while one is open; below menus and toasts (2000). */
+.dd-root { position: fixed; z-index: 1060; display: flex; align-items: flex-end; gap: calc(var(--spacing) * 2); max-width: calc(100vw - 32px); }
+.dd-root[data-side="right"] { flex-direction: row-reverse; }
+.dd-button.es-button { width: 44px; height: 44px; padding: 0; border-radius: var(--radius-full); box-shadow: var(--shadow-lg); touch-action: none; }
+.dd-panel { width: 0; overflow: hidden; visibility: hidden; border-radius: var(--radius-xl, 12px); background: var(--surface-elevation-2); color: var(--ink-gray-8); box-shadow: var(--shadow-2xl); transition: width 160ms ease-out; }
+.dd-root.dd-open .dd-panel { width: min(520px, calc(100vw - 92px)); visibility: visible; }
+.dd-inner { box-sizing: border-box; width: min(520px, calc(100vw - 92px)); padding: calc(var(--spacing) * 3); }
+.dd-text.form-control { height: 112px; padding: calc(var(--spacing) * 2); line-height: 1.5; resize: vertical; }
+.dd-status { min-height: 20px; margin-top: calc(var(--spacing) * 1.5); font-size: var(--text-sm); color: var(--ink-gray-6); }
+.dd-actions { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 1.5); }
+.dd-actions [hidden] { display: none; }
+.dd-actions .dd-send { margin-inline-start: auto; }
+@media (pointer: coarse) {
+	.dd-button.es-button { width: 52px; height: 52px; }
+	.dd-actions .es-button { min-height: 44px; }
+	/* Smaller text makes some browsers zoom on focus. */
+	.dd-text.form-control { font-size: 16px; }
+}
 @media (prefers-reduced-motion: reduce) { .dd-panel { transition: none; } }
 @media print { .dd-root { display: none; } }

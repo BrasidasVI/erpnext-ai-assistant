@@ -1,0 +1,28 @@
+.quote-review { display: grid; grid-template-columns: minmax(240px, 1fr) 2.2fr; gap: calc(var(--spacing) * 4); align-items: start; padding: calc(var(--spacing) * 4); padding-bottom: 120px; }
+.quote-review__side { position: sticky; top: calc(var(--spacing) * 4); display: grid; gap: calc(var(--spacing) * 3); }
+.quote-review__main, .quote-review__lines { display: grid; gap: calc(var(--spacing) * 3); min-width: 0; }
+.quote-review__heading { font-size: var(--text-base); font-weight: var(--font-weight-medium); color: var(--ink-gray-8); }
+.quote-review__text { margin-top: calc(var(--spacing) * 2); font-size: var(--text-base); line-height: 1.5; color: var(--ink-gray-7); white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote-review__notices { display: grid; gap: calc(var(--spacing) * 2); }
+.quote-review__line-head { display: flex; align-items: center; justify-content: space-between; }
+.quote-review__flags { display: flex; flex-wrap: wrap; gap: var(--spacing); }
+.quote-review__total { display: flex; align-items: center; justify-content: space-between; font-weight: var(--font-weight-medium); color: var(--ink-gray-9); }
+.quote-review__locked { opacity: 0.6; }
+.frappe-card.quote-review__changed, .quote-review__changed .form-control { background-color: var(--surface-blue-1); box-shadow: 0 0 0 1px var(--outline-blue-1, var(--surface-blue-3)); }
+.quote-review__match { width: 100%; margin-bottom: calc(var(--spacing) * 2); }
+.quote-review .form-section.card-section, .quote-review .form-section { padding: 0; border: 0; }
+.quote-review .frappe-card .form-section .section-body { width: auto; margin: 0 calc(var(--spacing) * -2); padding: 0; }
+.quote-review .form-column { padding: 0 calc(var(--spacing) * 2); }
+.quote-review .form-column > form > .frappe-control:last-child { margin-bottom: 0; }
+.quote-review__line .quote-review__fields { margin-top: calc(var(--spacing) * 2); }
+.quote-review__flags:not(:empty) { margin-top: calc(var(--spacing) * 3); }
+/* Tablets are used with fingers. */
+@media (pointer: coarse) {
+	.quote-review { --input-height: 44px; }
+	.quote-review input.form-control, .quote-review select.form-control { height: 44px; font-size: 16px; }
+	.quote-review .es-button { min-height: 44px; min-width: 44px; }
+}
+@media (max-width: 991px), (orientation: portrait) {
+	.quote-review { grid-template-columns: minmax(0, 1fr); }
+	.quote-review__side { position: static; }
+}

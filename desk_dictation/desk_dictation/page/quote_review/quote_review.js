@@ -1,0 +1,450 @@
+// Review a dictated lead or quote before anything is created. Edits save as you go.
+frappe.pages["quote-review"].on_page_load = function (wrapper) {
+	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Review Quote"), single_column: true });
+	wrapper.quote_review = new QuoteReview(page);
+};
+
+frappe.pages["quote-review"].on_page_show = function (wrapper) {
+	wrapper.quote_review.open(frappe.get_route()[1]);
+};
+
+frappe.pages["quote-review"].on_page_hide = function (wrapper) {
+	wrapper.quote_review.leave();
+};
+
+const DRAFT_API = "desk_dictation.quotes.draft.";
+const EXISTING = "Estimate for existing client";
+
+class QuoteReview {
+	constructor(page) {
+		this.page = page;
+		this.body = $('<div class="quote-review"></div>').appendTo(page.body);
+		this.saving = Promise.resolve();
+	}
+
+	// --- load and save ------------------------------------------------------
+	async open(name) {
+		this.leave();
+		if (!name) return frappe.set_route("List", "Dictation Task");
+		this.name = name;
+		this.body.empty();
+		try {
+			this.show(await this.call("get", {}, "GET"));
+		} catch {
+			this.body.html(frappe.ui.alert.html({ title: __("This draft is not available"), theme: "yellow" }));
+			this.page.clear_actions();
+		}
+	}
+
+	leave() {
+		clearTimeout(this.poll);
+		if (this.timer) this.flush();
+		this.name = null;
+	}
+
+	call(method, args, type = "POST") {
+		return frappe
+			.call({ method: DRAFT_API + method, type, args: { name: this.name, ...args } })
+			.then((r) => r.message);
+	}
+
+	changed() {
+		if (this.loading || !this.draft || this.draft.status !== "Open") return;
+		this.page.set_indicator(__("Saving"), "orange");
+		clearTimeout(this.timer);
+		this.timer = setTimeout(() => this.flush(), 700);
+	}
+
+	// Saves run one after another, so each one sends the latest revision.
+	flush() {
+		clearTimeout(this.timer);
+		this.timer = null;
+		const name = this.name;
+		const values = this.values();
+		const edits = (this.edits = (this.edits || 0) + 1);
+		this.saving = this.saving
+			.then(() => frappe.call({
+				method: DRAFT_API + "save",
+				type: "POST",
+				args: { name, revision: this.draft.revision, values: JSON.stringify(values) },
+			}))
+			.then(({ message }) => {
+				if (this.name !== name) return;
+				this.draft = message;
+				// Do not redraw under someone who is still typing.
+				if (edits === this.edits && !this.timer) this.refresh_prices();
+			})
+			.catch(() => this.name === name && this.open(name));
+		return this.saving;
+	}
+
+	values() {
+		const lines = this.lines.map(({ id, group, rate_typed }) => {
+			const get = (field) => group.get_value(field);
+			const typed = rate_typed();
+			return {
+				id,
+				description: get("description"),
+				item: get("item"),
+				qty: get("qty") || null,
+				uom: get("uom"),
+				rate: typed ? get("rate") : null,
+				manual_rate: typed ? 1 : 0,
+			};
+		});
+		const party = this.contact.get_value("party") || null;
+		const values = { outcome: this.contact.get_value("outcome"), lines };
+		if (party !== this.draft.party) Object.assign(values, { party, party_type: this.contact.get_value("party_type") });
+		for (const field of ["contact_name", "phone", "email", "address", "notes"]) {
+			values[field] = this.contact.get_value(field);
+		}
+		return values;
+	}
+
+	// --- drawing ------------------------------------------------------------
+	show(draft) {
+		this.draft = draft;
+		this.loading = true;
+		this.lines = [];
+		this.body.html(`
+			<div class="quote-review__side">
+				<div class="frappe-card quote-review__said">
+					<div class="quote-review__heading">${__("What you said")}</div>
+					<div class="quote-review__text"></div>
+				</div>
+				<div class="quote-review__notices"></div>
+			</div>
+			<div class="quote-review__main">
+				<div class="frappe-card quote-review__contact"></div>
+				<div class="quote-review__lines"></div>
+				<div class="quote-review__total"></div>
+			</div>`);
+		this.body.find(".quote-review__text").text(draft.text || "");
+		this.make_contact();
+		draft.lines.forEach((line) => this.make_line(line));
+		this.make_notices();
+		this.make_actions();
+		this.toggle();
+		this.refresh_prices();
+		// Control values settle over the next ticks; those are not user edits.
+		setTimeout(() => (this.loading = false), 300);
+		if (draft.busy) this.wait_for_edit();
+	}
+
+	make_contact() {
+		const { draft } = this;
+		const change = () => {
+			this.toggle();
+			this.changed();
+		};
+		this.contact = new frappe.ui.FieldGroup({
+			parent: this.body.find(".quote-review__contact"),
+			fields: [
+				{ fieldname: "outcome", label: __("Create"), fieldtype: "Select", change,
+					options: [
+						{ value: "Lead only", label: __("Lead only") },
+						{ value: "Lead and estimate", label: __("Lead and estimate") },
+						{ value: EXISTING, label: __("Estimate for existing client") },
+					] },
+				{ fieldname: "party_type", label: __("Client Type"), fieldtype: "Select", options: ["Customer", "Lead"], change },
+				{ fieldname: "party", label: __("Client"), fieldtype: "Dynamic Link", change,
+					get_options: () => this.contact?.get_value("party_type") || "Customer" },
+				{ fieldtype: "Column Break" },
+				{ fieldname: "contact_name", label: __("Name"), fieldtype: "Data", change },
+				{ fieldname: "phone", label: __("Phone"), fieldtype: "Data", change },
+				{ fieldname: "email", label: __("Email"), fieldtype: "Data", change },
+				{ fieldtype: "Section Break" },
+				{ fieldname: "address", label: __("Address"), fieldtype: "Small Text", max_height: "96px", change },
+				{ fieldtype: "Column Break" },
+				{ fieldname: "notes", label: __("Notes"), fieldtype: "Small Text", max_height: "96px", change },
+			],
+		});
+		this.contact.make();
+		this.contact.set_values({
+			outcome: draft.outcome,
+			party_type: draft.party_type || "Customer",
+			party: draft.party,
+			contact_name: draft.contact_name,
+			phone: draft.phone,
+			email: draft.email,
+			address: draft.address,
+			notes: draft.notes,
+		});
+		for (const field of draft.changed) this.contact.get_field(field)?.$wrapper.addClass("quote-review__changed");
+	}
+
+	make_line(line) {
+		const card = $(`<div class="frappe-card quote-review__line">
+			<div class="quote-review__line-head"><span class="quote-review__heading"></span></div>
+			<div class="quote-review__fields"></div><div class="quote-review__flags"></div></div>`)
+			.appendTo(this.body.find(".quote-review__lines"));
+		const entry = { id: line.id, card, shown_rate: line.rate, manual: Boolean(line.manual_rate) };
+		const change = () => {
+			this.refresh_total();
+			this.changed();
+		};
+		const group = new frappe.ui.FieldGroup({
+			parent: card.find(".quote-review__fields"),
+			fields: [
+				{ fieldname: "description", label: __("Description"), fieldtype: "Data", change },
+				{ fieldname: "item", label: __("Item"), fieldtype: "Link", options: "Item", change },
+				{ fieldtype: "Column Break" },
+				{ fieldname: "qty", label: __("Quantity"), fieldtype: "Float", change },
+				{ fieldname: "uom", label: __("Unit"), fieldtype: "Link", options: "UOM", change },
+				{ fieldtype: "Column Break" },
+				{ fieldname: "rate", label: __("Price"), fieldtype: "Currency", options: this.draft.currency, change: () => {
+					if (!this.loading && !entry.filling) {
+						// Clearing the price goes back to the price list.
+						entry.manual = Boolean(group.get_value("rate"));
+					}
+					change();
+				} },
+			],
+		});
+		group.make();
+		entry.filling = true;
+		group.set_values({ description: line.description, item: line.item, qty: line.qty, uom: line.uom, rate: line.rate });
+		setTimeout(() => (entry.filling = false), 300);
+		entry.group = group;
+		entry.rate_typed = () => entry.manual;
+		frappe.ui
+			.button({ icon: "trash-2", variant: "ghost", tooltip: __("Remove line"), onclick: () => {
+				card.remove();
+				this.lines = this.lines.filter((other) => other !== entry);
+				this.number_lines();
+				change();
+			} })
+			.appendTo(card.find(".quote-review__line-head"));
+		for (const path of this.draft.changed) {
+			const [id, field] = path.split(".");
+			if (id !== line.id) continue;
+			(field ? group.get_field(field).$wrapper : card).addClass("quote-review__changed");
+		}
+		this.lines.push(entry);
+		this.number_lines();
+		return entry;
+	}
+
+	number_lines() {
+		this.lines.forEach((line, i) => line.card.find(".quote-review__heading").text(__("Line {0}", [i + 1])));
+	}
+
+	make_notices() {
+		const { draft } = this;
+		const box = this.body.find(".quote-review__notices").empty();
+		const add = (opts) => frappe.ui.alert(opts).appendTo(box);
+		if (draft.status !== "Open") {
+			add({ title: draft.status === "Confirmed" ? __("Confirmed") : __("Discarded"), theme: "green" });
+			return;
+		}
+		if (draft.busy) add({ title: __("Working on your change…"), theme: "blue" });
+		else if (draft.edit?.status === "Failed") add({ title: __("Your change was not made"), description: draft.edit.error, theme: "red" });
+		else if (draft.edit?.question) add({ title: draft.edit.question, theme: "blue" });
+		if (draft.changed.length) {
+			add({
+				title: __("{0} change(s) made from what you said", [draft.changed.length]),
+				theme: "blue",
+				primary_action: { label: __("Undo"), onclick: () => this.undo() },
+			});
+		}
+		if (draft.outcome === EXISTING && draft.party && !draft.party_confirmed) {
+			add({
+				title: __("Is this the right client?"),
+				description: draft.party_title,
+				theme: "yellow",
+				primary_action: { label: __("Yes"), onclick: () => this.set_party(draft.party_type, draft.party) },
+				secondary_action: { label: __("No"), onclick: () => this.set_party(null, null) },
+			});
+		}
+		if (draft.missing.length) {
+			add({ title: __("Not in what you said"), description: draft.missing.join(", "), theme: "yellow" });
+		}
+	}
+
+	make_actions() {
+		const { page, draft } = this;
+		page.clear_actions();
+		page.clear_menu();
+		page.set_title(draft.party_title || draft.contact_name || __("Review Quote"));
+		if (draft.status !== "Open") {
+			page.set_indicator(__(draft.status), draft.status === "Confirmed" ? "green" : "gray");
+			const target = draft.quotation ? ["Form", "Quotation", draft.quotation] : draft.lead && ["Form", "Lead", draft.lead];
+			if (target) page.set_primary_action(__("Open"), () => frappe.set_route(...target));
+			return;
+		}
+		page.set_indicator(__("Draft"), "gray");
+		const more = draft.siblings.length > 1;
+		page.set_primary_action(more ? __("Confirm & Next") : __("Confirm"), () => this.confirm());
+		if (more) page.set_secondary_action(__("Finish all"), () => this.finish());
+		page.add_menu_item(__("Discard"), () =>
+			frappe.confirm(__("Discard this draft? Nothing has been created from it."), async () => {
+				await this.settle();
+				this.go((await this.call("discard")).next);
+			})
+		);
+	}
+
+	toggle() {
+		const existing = this.contact.get_value("outcome") === EXISTING;
+		const quote = this.contact.get_value("outcome") !== "Lead only";
+		for (const field of ["party_type", "party"]) this.contact.set_df_property(field, "hidden", !existing);
+		for (const field of ["contact_name", "phone", "email"]) this.contact.set_df_property(field, "hidden", existing);
+		this.body.find(".quote-review__lines, .quote-review__total").toggle(quote);
+		const locked = this.draft.busy || this.draft.status !== "Open";
+		this.body.find(".quote-review__main").prop("inert", locked).toggleClass("quote-review__locked", locked);
+	}
+
+	// Prices from the server go in without counting as typing.
+	refresh_prices() {
+		this.page.set_indicator(__("Draft"), "gray");
+		if (this.draft.status !== "Open") this.page.set_indicator(__(this.draft.status), "gray");
+		for (const line of this.draft.lines) {
+			const entry = this.lines.find((e) => e.id === line.id);
+			if (!entry) continue;
+			entry.shown_rate = line.rate;
+			if (!line.manual_rate && flt(entry.group.get_value("rate")) !== flt(line.rate)) {
+				entry.filling = true;
+				entry.group.set_value("rate", line.rate);
+				setTimeout(() => (entry.filling = false), 300);
+			}
+			const flags = entry.card.find(".quote-review__flags").empty();
+			const flag = (label) => flags.append(frappe.ui.badge.html({ label, theme: "amber" }));
+			if (!line.qty) flag(__("No quantity"));
+			if (!line.item && !line.uom) flag(__("No unit"));
+			if (line.rate == null) flag(__("No price"));
+		}
+		this.make_notices();
+		this.refresh_total();
+	}
+
+	refresh_total() {
+		const total = this.lines.reduce((sum, { group }) => sum + flt(group.get_value("qty")) * flt(group.get_value("rate")), 0);
+		const bar = this.body.find(".quote-review__total").empty();
+		if (this.draft.status === "Open") {
+			frappe.ui.button({ label: __("Add line"), icon: "plus", onclick: () => {
+				this.make_line({ id: frappe.utils.get_random(8), description: "", manual_rate: 0 });
+				this.changed();
+			} }).appendTo(bar);
+		}
+		$("<span>").text(`${__("Total before tax")}: ${format_currency(total, this.draft.currency)}`).appendTo(bar);
+	}
+
+	// --- actions ------------------------------------------------------------
+	async settle() {
+		if (this.timer) this.flush();
+		await this.saving;
+	}
+
+	async set_party(party_type, party) {
+		await this.settle();
+		const values = { party_type, party };
+		if (party) values.outcome = EXISTING;
+		this.show(await this.call("save", { revision: this.draft.revision, values: JSON.stringify(values) }));
+	}
+
+	async undo() {
+		await this.settle();
+		const draft = await this.call("undo", { revision: this.draft.revision });
+		this.show(draft);
+		if (draft.kept) frappe.show_alert({ message: __("Kept {0} value(s) you changed since", [draft.kept]), indicator: "orange" });
+	}
+
+	async confirm(create_anyway = false) {
+		if (this.confirming) return;
+		this.confirming = true;
+		try {
+			await this.settle();
+			const reviewed = Object.fromEntries(this.lines.map((l) => [l.id, l.shown_rate]));
+			const { message } = await frappe.call({
+				method: "desk_dictation.quotes.confirm.confirm",
+				type: "POST",
+				freeze: true,
+				args: { name: this.name, revision: this.draft.revision, create_anyway, reviewed: JSON.stringify(reviewed) },
+			});
+			this.after_confirm(message);
+		} catch {
+			// Frappe has shown the reason. Nothing was created.
+		} finally {
+			this.confirming = false;
+		}
+	}
+
+	after_confirm(result) {
+		const list = (rows) => `<ul>${rows.map((r) => `<li>${frappe.utils.escape_html(r)}</li>`).join("")}</ul>`;
+		if (result.status === "incomplete") {
+			frappe.msgprint({ title: __("Before you confirm"), message: list(result.problems), indicator: "orange" });
+		} else if (result.status === "price_changed") {
+			this.show(result.draft);
+			const rows = result.changes.map((c) => __("Line {0}: was {1}, now {2}", [
+				c.line, format_currency(c.was, this.draft.currency), format_currency(c.now, this.draft.currency),
+			]));
+			frappe.msgprint({ title: __("Prices changed"), message: list(rows) + __("Check them, then confirm again."), indicator: "orange" });
+		} else if (result.status === "possible_client") {
+			this.ask_client(result.matches);
+		} else {
+			const made = [result.lead && __("Lead {0}", [result.lead]), result.quotation && __("draft Quotation {0}", [result.quotation])];
+			frappe.show_alert({ message: __("Created {0}", [made.filter(Boolean).join(", ")]), indicator: "green" });
+			if (result.next) return this.go(result.next);
+			frappe.set_route("Form", ...(result.quotation ? ["Quotation", result.quotation] : ["Lead", result.lead]));
+		}
+	}
+
+	ask_client(matches) {
+		const dialog = new frappe.ui.Dialog({
+			title: __("Is this someone you already have?"),
+			primary_action_label: __("No, create a new lead"),
+			primary_action: () => {
+				dialog.hide();
+				this.confirm(true);
+			},
+		});
+		for (const match of matches) {
+			frappe.ui
+				.button({
+					label: `${match.title} (${__(match.doctype)}, ${match.why})`,
+					size: "lg",
+					css_class: "quote-review__match",
+					onclick: () => {
+						dialog.hide();
+						this.set_party(match.doctype, match.name);
+					},
+				})
+				.appendTo(dialog.body);
+		}
+		dialog.show();
+	}
+
+	// Leaves unconfirmed drafts where they are.
+	async finish() {
+		await this.settle();
+		frappe.set_route("List", "Dictation Task");
+	}
+
+	go(next) {
+		if (next) frappe.set_route("quote-review", next);
+		else frappe.set_route("List", "Dictation Task");
+	}
+
+	// A change was dictated while this page is open.
+	async before_dictation() {
+		await this.settle();
+	}
+
+	dictated() {
+		this.draft.busy = true;
+		this.toggle();
+		this.make_notices();
+		this.wait_for_edit();
+	}
+
+	wait_for_edit() {
+		clearTimeout(this.poll);
+		const name = this.name;
+		this.poll = setTimeout(async () => {
+			const draft = await this.call("get", {}, "GET").catch(() => null);
+			if (this.name !== name) return;
+			if (draft && !draft.busy) this.show(draft);
+			else this.wait_for_edit();
+		}, 1500);
+	}
+}

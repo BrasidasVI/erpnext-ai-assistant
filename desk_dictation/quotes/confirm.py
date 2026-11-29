@@ -1,0 +1,156 @@
+"""Confirm: the only place a reviewed draft becomes ERPNext records."""
+
+import difflib
+import json
+import re
+
+import frappe
+from frappe import _
+from frappe.utils import escape_html, flt, nowdate
+
+from desk_dictation.quotes import draft as drafts
+from desk_dictation.quotes.prices import list_price
+
+
+@frappe.whitelist(methods=["POST"])
+def confirm(name: str, revision: int, create_anyway: bool = False, reviewed: str = "{}"):
+	# The row lock makes a second tap wait, then return what the first one made.
+	doc = drafts.load(name, for_update=True, open_only=False)
+	if doc.status == "Confirmed":
+		return _result(doc)
+	if doc.status != "Open":
+		frappe.throw(_("This draft was discarded"))
+	if drafts.busy_edit(name):
+		frappe.throw(_("Wait for the dictated change to finish"))
+	drafts.check_revision(doc, revision)
+
+	lines = json.loads(doc.lines or "[]")
+	if problems := _problems(doc, lines):
+		return {"status": "incomplete", "problems": problems}
+	if doc.outcome != "Estimate for existing client" and not create_anyway:
+		if matches := possible_clients(doc):
+			return {"status": "possible_client", "matches": matches}
+	if doc.outcome != "Lead only":
+		# What the user saw against what ERPNext says now.
+		seen, changed = json.loads(reviewed), []
+		for number, line in enumerate(lines, 1):
+			if line["item"] and not line["manual_rate"]:
+				line["rate"] = list_price(doc, line)
+				if flt(seen.get(line["id"])) != flt(line["rate"]):
+					changed.append({"line": number, "was": seen.get(line["id"]), "now": line["rate"]})
+		if changed:
+			return {"status": "price_changed", "changes": changed, "draft": drafts.view(doc)}
+
+	# Normal ERPNext permissions and validation. Any error undoes the whole request.
+	if doc.outcome != "Estimate for existing client":
+		doc.lead = _make_lead(doc)
+	if doc.outcome != "Lead only":
+		doc.quotation = _make_quotation(doc, lines)
+	doc.status = "Confirmed"
+	drafts.store(doc)
+	drafts.finish_task(doc)
+	return _result(doc)
+
+
+def _result(doc):
+	return {"status": "confirmed", "lead": doc.lead, "quotation": doc.quotation, "next": drafts.next_draft(doc)}
+
+
+def _problems(doc, lines) -> list[str]:
+	out = []
+	if doc.outcome == "Estimate for existing client":
+		if not doc.party:
+			out.append(_("Choose the client"))
+		elif not doc.party_confirmed:
+			out.append(_("Check that this is the right client"))
+	elif not (doc.contact_name or "").strip():
+		out.append(_("Enter a name"))
+	if doc.outcome != "Lead only":
+		if not drafts.default_company():
+			out.append(_("Finish the ERPNext setup wizard first: there is no company"))
+		if not lines:
+			out.append(_("Add at least one line"))
+		for number, line in enumerate(lines, 1):
+			if not line["description"] and not line["item"]:
+				out.append(_("Line {0} needs a description").format(number))
+			if not line["qty"]:
+				out.append(_("Line {0} needs a quantity").format(number))
+			if not line["item"] and not line["uom"]:
+				out.append(_("Line {0} needs a unit").format(number))
+	return out
+
+
+def possible_clients(doc) -> list[dict]:
+	"""Existing leads and clients that could be this person. Only ones the user may see."""
+	digits = re.sub(r"\D", "", doc.phone or "")[-10:]
+	name = (doc.contact_name or "").casefold().strip()
+	email = (doc.email or "").casefold().strip()
+	found = []
+	for doctype, title in (("Customer", "customer_name"), ("Lead", "lead_name")):
+		if not frappe.has_permission(doctype, "read"):
+			continue
+		fields = ["name", title, "email_id", "mobile_no"] + (["phone"] if doctype == "Lead" else [])
+		for row in frappe.get_list(doctype, fields=fields, limit=5000):
+			other = (row.get(title) or "").casefold()
+			phones = [re.sub(r"\D", "", row.get(f) or "")[-10:] for f in ("mobile_no", "phone")]
+			if email and email == (row.email_id or "").casefold():
+				why = _("same email")
+			elif len(digits) >= 7 and digits in phones:
+				why = _("same phone")
+			elif name and difflib.SequenceMatcher(None, name, other).ratio() >= 0.85:
+				why = _("similar name")
+			else:
+				continue
+			found.append({"doctype": doctype, "name": row.name, "title": row.get(title) or row.name, "why": why})
+	return found[:10]
+
+
+def _comment(doc, record):
+	for label, text in ((_("Address as dictated"), doc.address), (_("Notes as dictated"), doc.notes)):
+		if text:
+			record.add_comment("Comment", f"{label}: {escape_html(text)}")
+
+
+def _make_lead(doc) -> str:
+	lead = frappe.new_doc("Lead")
+	lead.update({"lead_name": doc.contact_name, "email_id": doc.email or None, "mobile_no": doc.phone or None})
+	lead.insert()
+	_comment(doc, lead)
+	return lead.name
+
+
+def _make_quotation(doc, lines) -> str:
+	existing = doc.outcome == "Estimate for existing client"
+	quotation = frappe.new_doc("Quotation")
+	quotation.update(
+		{
+			"quotation_to": doc.party_type if existing else "Lead",
+			"party_name": doc.party if existing else doc.lead,
+			"company": drafts.default_company(),
+			"order_type": "Sales",
+			"transaction_date": nowdate(),
+		}
+	)
+	frappe.has_permission(quotation.quotation_to, "read", doc=quotation.party_name, throw=True)
+	for line in lines:
+		row = {"qty": line["qty"], "uom": line["uom"], "rate": flt(line["rate"])}
+		if line["item"]:
+			row["item_code"] = line["item"]
+		else:
+			row.update({"item_name": line["description"][:140], "conversion_factor": 1})
+		if line["description"]:
+			row["description"] = escape_html(line["description"])
+		quotation.append("items", row)
+	quotation.run_method("set_missing_values")
+	# The rates the user reviewed win over anything filled in.
+	for row, line in zip(quotation.items, lines, strict=True):
+		row.rate = flt(line["rate"])
+		if not row.price_list_rate or line["manual_rate"]:
+			row.price_list_rate = row.rate
+		row.discount_percentage = row.discount_amount = row.margin_rate_or_amount = 0
+	quotation.ignore_pricing_rule = 1
+	quotation.run_method("calculate_taxes_and_totals")
+	quotation.insert()
+	if existing:
+		_comment(doc, quotation)
+	return quotation.name

@@ -1,7 +1,8 @@
 # Voice Assistant for ERPNext
 
 Status: the dictation box, recorder, local speech server and Send are built (local only, not hosted). The headless step
-(Phase 2) works with the Claude CLI for testing. Nothing is written to ERPNext business records yet.
+(Phase 2) works with the Claude CLI for testing. Quote review (Phase 5) creates leads and
+draft quotations after Confirm. Nothing else is written to ERPNext business records.
 Last updated: 2026-11-28
 
 ## Goal
@@ -109,6 +110,23 @@ Willow Voice had only a waitlist for Android. Read 2026-11-28; check current lim
 
 Wispr Flow, Superwhisper and Aqua use accessibility access. Wispr Flow says it reads on-screen
 content, so it could see client records. Check each app's privacy settings.
+
+## Interface conventions
+
+Match Frappe v16's current look, so the app blends in:
+
+- **Components:** Espresso, through `frappe.ui.button`, `badge` and `alert`. `btn-*` and
+  `indicator-pill` are the old set. Solid is for the main action only.
+- **Tokens, never fixed colors:** `--surface-*`, `--ink-*`, `--outline-*`, `--spacing` (4 px steps),
+  `--radius*`, `--shadow-*`, `--text-*`. Dark mode then works without extra rules.
+- **Fields:** `frappe.ui.FieldGroup`, so links, currency and dates behave as in forms.
+- **Pages:** `frappe.ui.make_app_page`, with actions in the page header. Cards use `frappe-card`.
+- **Icons:** Lucide names through `frappe.utils.icon`.
+- **Touch:** Frappe's 28-32 px controls are raised to 44 px when `pointer: coarse`.
+- **Layers:** the box is 1060: above dialogs (1050), below toasts (2000). It stays inside
+  `.main-section` and above the phone tab bar.
+- **Text:** sentence-case labels, all through `__()`. Tabs, 110 columns.
+- **Branding** (company name, logo, colors) belongs in site settings, never in this repo.
 
 ## Routing
 
@@ -296,7 +314,7 @@ Pass when:
 ### Phase 1: app skeleton and test stack
 
 Built so far: skeleton, stack, Dictation record, speech provider interface with a fake. Remaining:
-Quote Draft record, CI workflow.
+CI workflow.
 
 Build: app skeleton in this repo, disposable Docker stack on pinned tags, the three record
 types, provider interfaces with fake adapters, CI.
@@ -349,6 +367,9 @@ Pass when:
 
 ### Phase 4: routing and questions
 
+Built: task determination, context gathering, several tasks in one, "not available". Remaining:
+answering a question, the fixed transcript set. **My Tasks** is the Dictation Task list for now.
+
 Build: task determination, silent context gathering, follow-up questions, checklist, **My Tasks**.
 No writes to ERPNext business records.
 
@@ -361,6 +382,9 @@ Pass when:
 - [ ] No Lead, Customer or Quotation was changed by any of these tests.
 
 ### Phase 5: quote intake
+
+Built. Covered by automated tests, plus one real run in desktop Chrome with the Claude CLI. Open: the
+tablet and a signed-in Codex run.
 
 Build: extraction, full-page dialog, autosave, dictated edits with Undo, Confirm, **Confirm &
 Next**, **Finish all** for drafts.

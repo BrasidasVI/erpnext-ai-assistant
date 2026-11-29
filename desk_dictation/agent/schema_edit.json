@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["changes", "other_request", "question"],
+  "properties": {
+    "question": { "type": ["string", "null"], "description": "Ask only when the change is unclear" },
+    "other_request": {
+      "type": ["string", "null"],
+      "description": "Anything in the text that is not about this draft, in the user's own words"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "line", "field", "value"],
+        "properties": {
+          "op": { "type": "string", "enum": ["set", "set_line", "add_line", "remove_line"] },
+          "line": { "type": ["string", "null"], "description": "The line id. For add_line, a made-up id such as new1" },
+          "field": {
+            "type": ["string", "null"],
+            "enum": [
+              "contact_name", "phone", "email", "address", "notes",
+              "description", "qty", "uom", "item", "rate", null
+            ]
+          },
+          "value": { "type": ["string", "null"], "description": "null clears the field" }
+        }
+      }
+    }
+  }
+}

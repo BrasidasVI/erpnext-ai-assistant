@@ -45,26 +45,35 @@
 
 		const root = document.createElement("div");
 		root.className = "dd-root";
+		const button_html = (icon, label, css_class, opts = {}) =>
+			frappe.ui.button.html({ icon, label, css_class, size: "md", ...opts });
 		root.innerHTML = `
-			<button type="button" class="dd-button" aria-label="Open dictation box"
-				aria-expanded="false" aria-controls="dd-panel">&#9998;</button>
+			${button_html("mic", "", "dd-button", {
+				variant: "solid", title: __("Open dictation box"), attrs: { "aria-expanded": "false", "aria-controls": "dd-panel" },
+			})}
 			<div class="dd-panel" id="dd-panel"><div class="dd-inner">
-				<label for="dd-text">Dictate or type</label>
-				<textarea id="dd-text" class="dd-text" rows="4" autocapitalize="sentences"></textarea>
+				<label class="control-label" for="dd-text">${__("Dictate or type")}</label>
+				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences"></textarea>
 				<div class="dd-status" role="status"></div>
 				<div class="dd-actions">
-					<button type="button" class="dd-record">Record</button>
-					<button type="button" class="dd-retry" hidden>Try again</button>
-					<button type="button" class="dd-clear">Clear</button>
-					<button type="button" class="dd-send">Send</button>
+					${button_html("mic", __("Record"), "dd-record")}
+					${button_html("refresh-cw", __("Try again"), "dd-retry")}
+					${button_html("", __("Clear"), "dd-clear", { variant: "ghost" })}
+					${button_html("arrow-right", __("Review"), "dd-review")}
+					${button_html("send", __("Send"), "dd-send", { variant: "solid" })}
 				</div>
 			</div></div>`;
 		document.body.appendChild(root);
 
 		const $ = (selector) => root.querySelector(selector);
-		const [button, text, status, record, retry, clear, send] = [
-			".dd-button", ".dd-text", ".dd-status", ".dd-record", ".dd-retry", ".dd-clear", ".dd-send",
+		const [button, text, status, record, retry, clear, review, send] = [
+			".dd-button", ".dd-text", ".dd-status", ".dd-record", ".dd-retry", ".dd-clear", ".dd-review", ".dd-send",
 		].map($);
+		review.hidden = true;
+		const set_face = (element, icon, label) => {
+			element.querySelector("svg").outerHTML = frappe.utils.icon(icon, "sm", "", "", "", true);
+			if (label) element.querySelector(".es-button__label").textContent = label;
+		};
 
 		// --- position ---------------------------------------------------------
 		let place = { side: "left", bottom: 16 };
@@ -76,10 +85,17 @@
 			const visible = view ? view.height : innerHeight;
 			const bottom = Math.min(Math.max(place.bottom, 8), visible - root.offsetHeight - 8);
 			root.dataset.side = place.side;
-			root.style.bottom = `${keyboard + Math.max(8, bottom)}px`;
+			const bar = document.querySelector("frappe-mobile-nav.desk-mobile-nav")?.offsetHeight || 0;
+			// Stay inside the page: clear of the sidebar and the phone tab bar.
+			const main = document.querySelector(".main-section")?.getBoundingClientRect();
+			root.style.left = place.side === "left" ? `${Math.max(16, (main?.left || 0) + 16)}px` : "";
+			root.style.right = place.side === "left" ? "" : "16px";
+			root.style.bottom = `${(keyboard || bar) + Math.max(8, bottom)}px`;
 		}
 
 		let screen = { route: location.pathname };
+		const review_page = () =>
+			frappe.get_route?.()[0] === "quote-review" ? frappe.pages["quote-review"]?.quote_review : null;
 		let drag = null;
 		let ignoreClick = false;
 		button.addEventListener("pointerdown", (event) => {
@@ -110,12 +126,17 @@
 			if (ignoreClick) return;
 			const open = root.classList.toggle("dd-open");
 			button.setAttribute("aria-expanded", String(open));
-			button.setAttribute("aria-label", open ? "Close dictation box" : "Open dictation box");
+			button.title = open ? __("Close dictation box") : __("Open dictation box");
+			button.setAttribute("aria-label", button.title);
+			set_face(button, open ? "x" : "mic");
 			layout();
 			if (open) {
 				// What "this" means is decided when the box opens.
 				const form = frappe.get_route?.()[0] === "Form" ? window.cur_frm : null;
-				screen = { route: location.pathname, screen_doctype: form?.doctype || "", screen_name: form?.docname || "" };
+				const draft = review_page()?.draft;
+				screen = draft?.status === "Open"
+					? { route: location.pathname, screen_doctype: "Quote Draft", screen_name: draft.name }
+					: { route: location.pathname, screen_doctype: form?.doctype || "", screen_name: form?.docname || "" };
 			}
 			// Focus inside the tap, or Android will not open the keyboard.
 			if (open) text.focus();
@@ -135,7 +156,15 @@
 			record.disabled = Boolean(busy) || Boolean(failed);
 			retry.hidden = !failed;
 			retry.disabled = Boolean(busy);
-			record.textContent = recorder ? "Stop" : "Record";
+			const look = recorder ? "on" : "off";
+			if (record.dataset.look !== look) {
+				record.dataset.look = look;
+				set_face(record, recorder ? "square" : "mic", recorder ? __("Stop") : __("Record"));
+				for (const b of [record, button]) {
+					if (recorder) b.dataset.theme = "red";
+					else delete b.dataset.theme;
+				}
+			}
 			root.classList.toggle("dd-recording", Boolean(recorder));
 		}
 		const say = (message) => (status.textContent = message);
@@ -166,13 +195,21 @@
 			store.set(ID, JSON.stringify(saved));
 			busy = "send";
 			text.readOnly = true;
-			say("Sending…");
+			say(__("Sending…"));
 			refresh();
 			try {
-				await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen }));
+				const page = screen.screen_doctype === "Quote Draft" ? review_page() : null;
+				await page?.before_dictation();
+				const reply = await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen }));
 				text.value = "";
 				store.set(ID, "");
-				say("Sent and saved");
+				review.hidden = true;
+				if (!reply.task) say(__("Sent and saved"));
+				else {
+					say(__("Sent. Working it out…"));
+					page?.dictated();
+					follow(reply.name, Date.now());
+				}
 			} catch (error) {
 				say(`Not sent: ${error.message}. Your text is kept.`);
 			}
@@ -181,11 +218,55 @@
 			refresh();
 		});
 
+		// --- result -----------------------------------------------------------
+		let following = null;
+		let drafts = [];
+		function follow(dictation, since) {
+			following = dictation;
+			setTimeout(async () => {
+				if (following !== dictation) return;
+				let result;
+				try {
+					const response = await fetch(
+						`/api/method/desk_dictation.api.task_status?dictation=${encodeURIComponent(dictation)}`
+					);
+					result = (await response.json()).message;
+				} catch { /* offline: ask again */ }
+				const waiting = !result || result.tasks.some((t) => ["Queued", "Processing"].includes(t.status));
+				if (following !== dictation) return;
+				if (waiting && Date.now() - since < 10 * 60 * 1000) {
+					if (Date.now() - since > 45000) say(__("Still waiting. It is saved; you can carry on."));
+					return follow(dictation, since);
+				}
+				following = null;
+				if (recorder || busy || text.value.trim()) return; // do not talk over a new dictation
+				drafts = result?.drafts || [];
+				const tasks = result?.tasks || [];
+				const asked = tasks.find((t) => t.status === "Needs Input");
+				const failed_task = tasks.find((t) => t.status === "Failed");
+				const edited = tasks.length && tasks.every((t) => t.kind === "Edit");
+				if (drafts.length) {
+					say(drafts.length > 1 ? __("{0} drafts ready to review", [drafts.length]) : tasks[tasks.length - 1].summary);
+					review.hidden = false;
+				} else if (asked) say(asked.question);
+				else if (failed_task) say(__("Not done: {0}", [failed_task.error]));
+				else if (edited) say(__("Change made"));
+				else if (tasks.length) say(__("Saved. Not available yet: {0}", [tasks[0].summary]));
+				else say(__("Still waiting. It is saved."));
+			}, 1500);
+		}
+		review.addEventListener("click", () => {
+			review.hidden = true;
+			say("");
+			if (drafts[0]) frappe.set_route("quote-review", drafts[0]);
+			button.click();
+		});
+
 		// --- recording --------------------------------------------------------
 		async function transcribe(audio) {
 			busy = "transcribe";
 			failed = null;
-			say("Transcribing…");
+			say(__("Transcribing…"));
 			refresh();
 			try {
 				const body = new FormData();
@@ -196,8 +277,8 @@
 					const gap = text.value && !/\s$/.test(text.value) ? " " : "";
 					text.value += gap + heard;
 					text.scrollTop = text.scrollHeight;
-					say("Check the text, then Send");
-				} else say("No speech heard");
+					say(__("Check the text, then Send"));
+				} else say(__("No speech heard"));
 			} catch (error) {
 				failed = audio;
 				say(`Not transcribed: ${error.message}`);
@@ -208,7 +289,7 @@
 
 		async function start() {
 			if (!navigator.mediaDevices || !window.MediaRecorder) {
-				return say("Recording needs HTTPS or localhost. Typing and dictation apps still work.");
+				return say(__("Recording needs HTTPS or localhost. Typing and dictation apps still work."));
 			}
 			busy = "start";
 			refresh();
@@ -227,7 +308,7 @@
 					const audio = new Blob(parts, { type: active.mimeType || type || "audio/webm" });
 					if (audio.size) transcribe(audio);
 					else {
-						say("Nothing was recorded");
+						say(__("Nothing was recorded"));
 						refresh();
 					}
 				};
@@ -245,7 +326,7 @@
 			} catch (error) {
 				stream?.getTracks().forEach((track) => track.stop());
 				recorder = null;
-				say(error.name === "NotAllowedError" ? "Microphone permission was refused" : "The microphone is not available");
+				say(error.name === "NotAllowedError" ? __("Microphone permission was refused") : __("The microphone is not available"));
 			}
 			busy = "";
 			refresh();
@@ -266,6 +347,8 @@
 		for (const type of ["focusin", "keydown", "keypress", "keyup", "paste"]) {
 			root.addEventListener(type, (event) => event.stopPropagation());
 		}
+		const main = document.querySelector(".main-section");
+		if (main && window.ResizeObserver) new ResizeObserver(layout).observe(main);
 		window.addEventListener("resize", layout);
 		window.visualViewport?.addEventListener("resize", layout);
 		window.visualViewport?.addEventListener("scroll", layout);

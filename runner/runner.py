@@ -109,7 +109,10 @@ def codex(job: dict, prompt: str, folder: str) -> dict:
 
 
 def work(job: dict):
-	prompt = "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
+	prompt = ""
+	if "draft" in job:
+		prompt = "The draft:\n<draft>\n" + json.dumps(job["draft"]) + "\n</draft>\n"
+	prompt += "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
 	started, reply = time.time(), {"task": job["task"], "grant": job["grant"]}
 	with tempfile.TemporaryDirectory() as folder:  # empty, so there is nothing to read in it
 		try:

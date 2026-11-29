@@ -1,0 +1,177 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-28 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "status",
+  "title",
+  "outcome",
+  "dictation_task",
+  "dictation",
+  "contact_name",
+  "phone",
+  "email",
+  "address",
+  "notes",
+  "party_type",
+  "party",
+  "party_confirmed",
+  "lines",
+  "missing",
+  "last_edit",
+  "revision",
+  "lead",
+  "quotation"
+ ],
+ "fields": [
+  {
+   "default": "Open",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Open\nConfirmed\nDiscarded",
+   "read_only": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Outcome",
+   "options": "Lead only\nLead and estimate\nEstimate for existing client",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dictation_task",
+   "fieldtype": "Link",
+   "label": "Dictation Task",
+   "options": "Dictation Task",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dictation",
+   "fieldtype": "Link",
+   "label": "Dictation",
+   "options": "Dictation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "contact_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email",
+   "read_only": 1
+  },
+  {
+   "fieldname": "address",
+   "fieldtype": "Small Text",
+   "label": "Address",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "party_type",
+   "fieldtype": "Data",
+   "label": "Client Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "party",
+   "fieldtype": "Data",
+   "label": "Client",
+   "read_only": 1
+  },
+  {
+   "fieldname": "party_confirmed",
+   "fieldtype": "Check",
+   "label": "Client Confirmed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Code",
+   "label": "Lines",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "missing",
+   "fieldtype": "Small Text",
+   "label": "Missing",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_edit",
+   "fieldtype": "Code",
+   "hidden": 1,
+   "label": "Last Dictated Edit",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Revision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lead",
+   "fieldtype": "Link",
+   "label": "Lead",
+   "options": "Lead",
+   "read_only": 1
+  },
+  {
+   "fieldname": "quotation",
+   "fieldtype": "Link",
+   "label": "Quotation",
+   "options": "Quotation",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-28 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Desk Dictation",
+ "name": "Quote Draft",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "if_owner": 1,
+   "read": 1,
+   "role": "Desk User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

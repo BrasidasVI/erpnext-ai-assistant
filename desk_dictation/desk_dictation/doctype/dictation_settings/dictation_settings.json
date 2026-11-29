@@ -1,0 +1,81 @@
+{
+ "actions": [],
+ "creation": "2026-11-28 16:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "provider",
+  "server_url",
+  "model",
+  "api_key",
+  "language",
+  "vocabulary",
+  "timeout"
+ ],
+ "fields": [
+  {
+   "default": "OpenAI-compatible",
+   "fieldname": "provider",
+   "fieldtype": "Select",
+   "label": "Provider",
+   "options": "OpenAI-compatible\nFake",
+   "reqd": 1
+  },
+  {
+   "default": "http://stt:8000/v1",
+   "description": "Up to and including /v1",
+   "fieldname": "server_url",
+   "fieldtype": "Data",
+   "label": "Server URL"
+  },
+  {
+   "default": "whisper-large-v3",
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "label": "Model"
+  },
+  {
+   "description": "Leave empty for the local server",
+   "fieldname": "api_key",
+   "fieldtype": "Password",
+   "label": "API Key"
+  },
+  {
+   "default": "en",
+   "description": "Leave empty to detect",
+   "fieldname": "language",
+   "fieldtype": "Data",
+   "label": "Language"
+  },
+  {
+   "description": "Client, product and place names, separated by commas",
+   "fieldname": "vocabulary",
+   "fieldtype": "Small Text",
+   "label": "Vocabulary"
+  },
+  {
+   "default": "100",
+   "fieldname": "timeout",
+   "fieldtype": "Int",
+   "label": "Timeout (seconds)"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-28 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Desk Dictation",
+ "name": "Dictation Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

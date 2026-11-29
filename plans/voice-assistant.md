@@ -1,6 +1,7 @@
 # Voice Assistant for ERPNext
 
-Status: planning. Nothing is built yet.
+Status: the dictation box, recorder, local speech server and Send are built (local only, not
+committed or hosted). Nothing acts on sent text yet.
 Last updated: 2026-11-28
 
 ## Goal
@@ -18,8 +19,11 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
   Business-specific changes go in a second, private app if they are ever needed.
 - **Codex headless**, signed in with his ChatGPT Business workspace. He does not need an API key.
 - **Bring your own AI credential**, so other people can use the app.
-- **Text first.** The mod provides a text box and **Send**. Dictation comes from whatever app or
-  keyboard the user prefers. The mod has no recorder, speech model or audio storage.
+- **Text box and Send, with a built-in recorder.** Typing and third-party dictation apps work in the
+  same box. Audio is transcribed and dropped, never stored.
+- **Speech:** Whisper large-v3 (8-bit, faster-whisper) in its own container, behind the OpenAI
+  `/v1/audio/transcriptions` interface. Server URL, model and key are in Dictation Settings, so
+  OpenAI or Groq is a settings change; other paid services need a small adapter.
 - **Nothing is acted on until Send.**
 - **Auto is the only permission mode** once a task is defined.
 - **Version checks run on version bumps, not on a schedule.**
@@ -32,7 +36,7 @@ in `plans/`, finished ones in `plans/completed/`.
 
 ```text
 1. Tap the button            it expands sideways into a text box, focused
-2. Dictate                   with Wispr Flow, Gboard or any other Android dictation app
+2. Dictate                   with Record, or any Android dictation app or keyboard
 3. Review                    he fixes the text, then taps Send
 4. Research (read-only)      Codex determines the task and gathers context silently
      └─ needs more?          it ends its turn with a question; he answers; back to 4
@@ -46,6 +50,7 @@ in `plans/`, finished ones in `plans/completed/`.
 ```text
 ERPNext + Frappe (stock, pinned tags)
 └─ voice app: button, dialogs, task records, policy checks, writes
+     ├─ speech server container (Whisper)
      └─ Codex runner container
           └─ reads through: read-only proxy ─> Frappe MCP ─> ERPNext
 ```
@@ -85,7 +90,8 @@ dialog, dictated changes go through this text box ("change the third line to 12"
 dictating into quantity, price or phone fields.
 
 Dictation apps may rewrite words or numbers, and the mod never sees the audio. Codex matches
-near-miss names against ERPNext and asks when unsure. The user should turn off training on his
+near-miss names against ERPNext and asks when unsure. The recorder sends the names in Dictation
+Settings as a glossary sentence, because a bare list of names had no effect in testing. The user should turn off training on his
 dictations and add client and product names to the app's dictionary.
 
 ### Candidate apps
@@ -250,6 +256,9 @@ Because nothing polls for releases, watch ERPNext and Frappe releases on GitHub 
 Each phase ends with a check someone can run. Do not start the next until it passes, except that
 Phase 7 can start whenever the laptop is available. Every phase adds its tests to CI.
 
+Phase 0 no longer blocks Phases 1-3, because the recorder is built in. It is still worth running if
+he prefers a dictation app.
+
 ### Phase 0: dictation compatibility test
 
 No mod yet. Purpose: choose a dictation app and settle the text box design.
@@ -284,6 +293,9 @@ Pass when:
 
 ### Phase 1: app skeleton and test stack
 
+Built so far: skeleton, stack, Dictation record, speech provider interface with a fake. Remaining:
+Task and Quote Draft records, AI provider interface, CI workflow.
+
 Build: app skeleton in this repo, disposable Docker stack on pinned tags, the three record
 types, provider interfaces with fake adapters, CI.
 
@@ -310,6 +322,9 @@ Decide here: how follow-up turns work (resume the Codex session or resend saved 
 whether remaining usage can be detected.
 
 ### Phase 3: text box and Send
+
+Built, plus the recorder (3-minute limit, kept in memory for **Try again** if transcription fails).
+Checked in desktop Chrome only; the tablet checks below are open.
 
 Build: button, expanding text box, autosave, **Send**. Sending only saves.
 
@@ -408,9 +423,8 @@ Then post about it to gauge interest. An upstream PR is not a priority. License:
 Home to-dos, shopping checklist for active jobs, latest estimate and proposal links, proposal
 print format.
 
-Built-in recorder, if Phase 0 or real use shows a need: a paid API such as ElevenLabs Scribe v3
-(1.95% word errors on Artificial Analysis, about $2.50 for 10 hours a month with name hints) or a
-local model on the RTX 3070. It could send client names automatically.
+Paid transcription if the local model is not good enough, e.g. ElevenLabs Scribe v3 (1.95% word errors
+on Artificial Analysis, about $2.50 for 10 hours a month with name hints).
 
 ## Foundation
 

@@ -1,5 +1,26 @@
 # Desk Dictation
 
-A custom Frappe app that adds voice dictation to ERPNext. Planning stage; nothing is built yet.
+A custom Frappe app that adds voice dictation to ERPNext. Record or type, review, Send. Sending saves
+the text; nothing acts on it yet. See [plans/voice-assistant.md](plans/voice-assistant.md). Finished
+plans move to `plans/completed/`.
 
-See [plans/voice-assistant.md](plans/voice-assistant.md). Finished plans move to `plans/completed/`.
+## Local test site
+
+```bash
+dev/up.sh                # build and start at http://localhost:8080
+dev/reload.sh            # after editing the app
+dev/down.sh              # stop (--delete also erases data and the model)
+```
+
+Use made-up data only. The Administrator password is in `dev/.env`.
+
+## Speech model
+
+`stt/` runs Whisper large-v3 and downloads it (3.1 GB) on first start. The GPU is used when there is one.
+
+- Smaller model: `STT_MODEL=whisper-large-v3-turbo dev/up.sh`, then set the same name in
+  **Dictation Settings**.
+- Other service: set the server URL, model and API key in **Dictation Settings**. Audio then goes to
+  that service.
+- A laptop with the NVIDIA Container Toolkit uses `compose.gpu.yaml` automatically. Cards that support it
+  can set `STT_COMPUTE_TYPE=int8_float16`.

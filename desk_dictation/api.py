@@ -1,0 +1,81 @@
+import frappe
+from frappe import _
+
+from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
+
+MAX_AUDIO_BYTES = 15 * 1024 * 1024
+MAX_TEXT = 20_000
+AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/ogg", "audio/wav"}
+
+
+def _require_desk_user():
+	if (
+		frappe.session.user == "Guest"
+		or frappe.get_cached_value("User", frappe.session.user, "user_type") != "System User"
+	):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+
+
+@frappe.whitelist(methods=["POST"])
+def transcribe():
+	"""Audio in, text out. The audio is not saved."""
+	_require_desk_user()
+	upload = frappe.request.files.get("audio")
+	if not upload:
+		frappe.throw(_("No audio received"))
+	content_type = (upload.mimetype or "").lower()
+	if content_type not in AUDIO_TYPES:
+		frappe.throw(_("Unsupported audio type"))
+	audio = upload.stream.read(MAX_AUDIO_BYTES + 1)
+	if not audio:
+		frappe.throw(_("The recording is empty"))
+	if len(audio) > MAX_AUDIO_BYTES:
+		frappe.throw(_("The recording is too long"))
+
+	settings = frappe.get_cached_doc("Dictation Settings")
+	config = SpeechConfig(
+		url=settings.server_url or "",
+		model=settings.model or "",
+		api_key=settings.get_password("api_key", raise_exception=False) or "",
+		language=settings.language or "",
+		vocabulary=settings.vocabulary or "",
+		timeout=settings.timeout or 100,
+	)
+	# The wait below can be long. Do not hold a database transaction open for it.
+	frappe.db.rollback()
+	try:
+		text = get_provider(settings.provider, config).transcribe(audio, content_type)
+	except TranscriptionError as error:
+		# No traceback logging here: it could record the audio or the API key.
+		frappe.local.response.http_status_code = 502
+		return {"error": str(error)}
+	return {"text": text}
+
+
+@frappe.whitelist(methods=["POST"])
+def send(client_id: str, text: str, route: str = ""):
+	"""Save the reviewed text. Nothing acts on it yet. Sending the same client_id again is harmless."""
+	_require_desk_user()
+	text = (text or "").strip()
+	if not text:
+		frappe.throw(_("There is no text to send"))
+	if len(text) > MAX_TEXT:
+		frappe.throw(_("The text is too long"))
+	if not client_id or len(client_id) > 64:
+		frappe.throw(_("Invalid request"))
+	existing = {"client_id": client_id, "owner": frappe.session.user}
+	if name := frappe.db.get_value("Dictation", existing):
+		return {"name": name}
+	doc = frappe.new_doc("Dictation")
+	doc.update({"client_id": client_id, "text": text, "route": (route or "")[:500], "status": "Sent"})
+	try:
+		doc.insert(ignore_permissions=True)
+	except frappe.UniqueValidationError:
+		# A simultaneous second tap saved it first.
+		frappe.db.rollback()
+		name = frappe.db.get_value("Dictation", existing)
+		if not name:
+			raise
+		frappe.clear_messages()
+		return {"name": name}
+	return {"name": doc.name}

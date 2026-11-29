@@ -1,0 +1,6 @@
+# With the NVIDIA Container Toolkit (the laptop).
+services:
+  stt:
+    environment:
+      STT_DEVICE: cuda
+    gpus: all

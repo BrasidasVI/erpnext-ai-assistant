@@ -1,0 +1,9 @@
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+# Newer PyAV breaks faster-whisper 1.2.1 audio decoding.
+av==15.1.0
+fastapi
+uvicorn
+python-multipart
+nvidia-cublas-cu12==12.9.3.13
+nvidia-cudnn-cu12==9.28.1.4

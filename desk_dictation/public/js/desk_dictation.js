@@ -1,12 +1,9 @@
-// Dictation box: record or type, review, Send. Sending saves the text and runs nothing yet.
+// Dictation box: record or type, review, Send. Also where a question from the assistant is answered.
 // The box must stay a plain <textarea> that dictation apps and keyboards can type into
 // (see plans/voice-assistant.md).
 (() => {
 	if (window.__desk_dictation) return;
 	window.__desk_dictation = true;
-
-	const MAX_SECONDS = 180;
-	const TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
 	const store = {
 		get(key) {
@@ -33,13 +30,17 @@
 		if (!reason && data._server_messages) {
 			try { reason = JSON.parse(JSON.parse(data._server_messages)[0]).message; } catch { /* fall through */ }
 		}
-		throw new Error(reason || (response.status === 403 ? "Sign in again" : `Server error (${response.status})`));
+		const error = new Error(reason || (response.status === 403 ? "Sign in again" : `Server error (${response.status})`));
+		error.unreadable = response.status === 422;
+		throw error;
 	}
 
 	function mount() {
 		// Drafts are kept per user, because tablets get shared.
 		const user = frappe.session?.user || "unknown";
-		const DRAFT = `desk_dictation:draft:${user}`;
+		// An answer has its own draft, so it never mixes with a new dictation.
+		let asking = null; // the task whose question is being answered
+		const DRAFT = () => `desk_dictation:draft:${user}${asking ? `:${asking.name}:${asking.turn}` : ""}`;
 		const ID = `desk_dictation:id:${user}`;
 		const PLACE = "desk_dictation:place";
 
@@ -52,13 +53,20 @@
 				variant: "solid", title: __("Open dictation box"), attrs: { "aria-expanded": "false", "aria-controls": "dd-panel" },
 			})}
 			<div class="dd-panel" id="dd-panel"><div class="dd-inner">
-				<label class="control-label" for="dd-text">${__("Dictate or type")}</label>
+				<div class="dd-head">
+					<label class="control-label" for="dd-text">${__("Dictate or type")}</label>
+					${button_html("clipboard-list", __("Build estimate"), "dd-build", { size: "sm", attrs: { "aria-expanded": "false" } })}
+					${button_html("list-checks", __("My Tasks"), "dd-tasks", { variant: "ghost", size: "sm" })}
+				</div>
+				<div class="dd-estimate" hidden></div>
+				<div class="dd-question" hidden></div>
 				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences"></textarea>
 				<div class="dd-status" role="status"></div>
 				<div class="dd-actions">
 					${button_html("mic", __("Record"), "dd-record")}
 					${button_html("refresh-cw", __("Try again"), "dd-retry")}
 					${button_html("", __("Clear"), "dd-clear", { variant: "ghost" })}
+					${button_html("", __("Answer later"), "dd-later", { variant: "ghost" })}
 					${button_html("arrow-right", __("Review"), "dd-review")}
 					${button_html("send", __("Send"), "dd-send", { variant: "solid" })}
 				</div>
@@ -66,10 +74,11 @@
 		document.body.appendChild(root);
 
 		const $ = (selector) => root.querySelector(selector);
-		const [button, text, status, record, retry, clear, review, send] = [
+		const [button, text, status, record, retry, clear, review, send, later, tasks_button, question, label, build, estimate_box] = [
 			".dd-button", ".dd-text", ".dd-status", ".dd-record", ".dd-retry", ".dd-clear", ".dd-review", ".dd-send",
+			".dd-later", ".dd-tasks", ".dd-question", ".dd-head label", ".dd-build", ".dd-estimate",
 		].map($);
-		review.hidden = true;
+		review.hidden = later.hidden = true;
 		const set_face = (element, icon, label) => {
 			element.querySelector("svg").outerHTML = frappe.utils.icon(icon, "sm", "", "", "", true);
 			if (label) element.querySelector(".es-button__label").textContent = label;
@@ -89,13 +98,18 @@
 			// Stay inside the page: clear of the sidebar and the phone tab bar.
 			const main = document.querySelector(".main-section")?.getBoundingClientRect();
 			root.style.left = place.side === "left" ? `${Math.max(16, (main?.left || 0) + 16)}px` : "";
+			const edge = place.side === "left" ? Math.max(16, (main?.left || 0) + 16) : 16;
+			root.style.setProperty("--dd-room", `${Math.max(220, innerWidth - edge - button.offsetWidth - 24)}px`);
 			root.style.right = place.side === "left" ? "" : "16px";
 			root.style.bottom = `${(keyboard || bar) + Math.max(8, bottom)}px`;
+			root.style.setProperty("--dd-tall", `${Math.max(200, visible - Math.max(8, bottom) - (keyboard ? 0 : bar) - 12)}px`);
 		}
 
 		let screen = { route: location.pathname };
 		const review_page = () =>
 			frappe.get_route?.()[0] === "quote-review" ? frappe.pages["quote-review"]?.quote_review : null;
+		const room_page = () =>
+			frappe.get_route?.()[0] === "room-review" ? frappe.pages["room-review"]?.room_review : null;
 		let drag = null;
 		let ignoreClick = false;
 		button.addEventListener("pointerdown", (event) => {
@@ -122,64 +136,133 @@
 		button.addEventListener("pointerup", endDrag);
 		button.addEventListener("pointercancel", endDrag);
 
-		button.addEventListener("click", () => {
-			if (ignoreClick) return;
+		const on_open_face = () => (root.classList.contains("dd-open") ? "x" : "mic");
+		function toggle_box() {
 			const open = root.classList.toggle("dd-open");
 			button.setAttribute("aria-expanded", String(open));
 			button.title = open ? __("Close dictation box") : __("Open dictation box");
 			button.setAttribute("aria-label", button.title);
-			set_face(button, open ? "x" : "mic");
+			set_face(button, on_open_face());
 			layout();
 			if (open) {
 				// What "this" means is decided when the box opens.
 				const form = frappe.get_route?.()[0] === "Form" ? window.cur_frm : null;
 				const draft = review_page()?.draft;
-				screen = draft?.status === "Open"
+				const room = room_page()?.room;
+				if (room?.status === "Open") screen = { route: location.pathname, screen_doctype: "Room Walkthrough", screen_name: room.name };
+				else screen = draft?.status === "Open"
 					? { route: location.pathname, screen_doctype: "Quote Draft", screen_name: draft.name }
 					: { route: location.pathname, screen_doctype: form?.doctype || "", screen_name: form?.docname || "" };
 			}
 			// Focus inside the tap, or Android will not open the keyboard.
-			if (open) text.focus();
+			// With the topics open, the keyboard would cover them.
+			if (open && !estimating) text.focus();
 			else text.blur();
-		});
+		}
+		button.addEventListener("click", () => ignoreClick || toggle_box());
+		const open_box = () => root.classList.contains("dd-open") || toggle_box();
 
 		// --- text -------------------------------------------------------------
-		let recorder = null; // set while the microphone is on
-		let busy = ""; // "start", "transcribe" or "send"
-		let failed = null; // audio kept for Try again
-		let tick = null;
+		let busy = ""; // "send" while sending
+		let estimating = false; // the topics for a room are open
+		let rec = null; // the recorder, made below
 
 		function refresh() {
-			store.set(DRAFT, text.value);
-			send.disabled = Boolean(recorder || busy) || !text.value.trim();
-			clear.disabled = Boolean(recorder || busy);
-			record.disabled = Boolean(busy) || Boolean(failed);
-			retry.hidden = !failed;
-			retry.disabled = Boolean(busy);
-			const look = recorder ? "on" : "off";
+			store.set(DRAFT(), text.value);
+			const { recording, starting } = rec.state;
+			const waiting = rec.waiting(DRAFT());
+			later.disabled = Boolean(recording || starting || busy);
+			send.disabled = Boolean(recording || starting || busy || waiting) || !text.value.trim() || (estimating && !estimate.room);
+			clear.disabled = Boolean(recording || starting || busy);
+			record.disabled = Boolean(busy || starting);
+			build.disabled = Boolean(asking);
+			retry.hidden = !waiting || recording || !(rec.state.error || rec.unreadable(DRAFT()));
+			const look = recording ? "on" : "off";
 			if (record.dataset.look !== look) {
 				record.dataset.look = look;
-				set_face(record, recorder ? "square" : "mic", recorder ? __("Stop") : __("Record"));
+				set_face(record, recording ? "square" : "mic", recording ? __("Stop") : __("Record"));
 				for (const b of [record, button]) {
-					if (recorder) b.dataset.theme = "red";
+					if (recording) b.dataset.theme = "red";
 					else delete b.dataset.theme;
 				}
 			}
-			root.classList.toggle("dd-recording", Boolean(recorder));
+			root.classList.toggle("dd-recording", Boolean(recording));
 		}
 		const say = (message) => (status.textContent = message);
 
-		text.value = store.get(DRAFT) || "";
+		function set_asking(task) {
+			store.set(DRAFT(), text.value);
+			asking = task;
+			text.value = store.get(DRAFT()) || "";
+			question.hidden = later.hidden = !task;
+			question.textContent = task?.question || "";
+			label.textContent = task ? __("Your answer") : __("Dictate or type");
+			if (task && estimating) set_estimating(false);
+			show_send();
+			review.hidden = true;
+			say("");
+			refresh();
+			layout();
+		}
+		function show_send() {
+			const room = estimating && !asking ? estimate.room : null;
+			send.querySelector(".es-button__label").textContent = asking ? __("Answer") : room ? __("Send {0}", [room.title]) : __("Send");
+		}
+
+		// --- build estimate ---------------------------------------------------
+		const ROOM = `desk_dictation:room:${user}`;
+		const estimate = window.__dd_estimate({
+			root: estimate_box,
+			key: "desk_dictation",
+			on_change() {
+				if (estimate?.room) store.set(ROOM, estimate.room.name);
+				show_send();
+				refresh();
+				layout();
+			},
+			on_edit(editing) {
+				if (editing) rec.stop(); // typing topics while recording would dictate over them
+				root.classList.toggle("dd-topics-edit", editing);
+				layout();
+			},
+		});
+		function set_estimating(on) {
+			estimating = on;
+			estimate_box.hidden = !on;
+			root.classList.toggle("dd-estimating", on);
+			build.setAttribute("aria-expanded", String(on));
+			set_face(build, on ? "x" : "clipboard-list", on ? __("Close topics") : __("Build estimate"));
+			if (on) {
+				estimate.room_name = store.get(ROOM);
+				estimate.load();
+				text.blur();
+			} else {
+				estimate.close();
+				show_send();
+				refresh();
+			}
+			layout();
+		}
+		build.addEventListener("click", () => set_estimating(!estimating));
+
+		later.addEventListener("click", () => {
+			set_asking(null);
+			text.focus();
+		});
+
+		text.value = store.get(DRAFT()) || "";
 		text.addEventListener("input", refresh);
 		// Catches text that an app inserts without an input event.
 		setInterval(() => {
-			if (text.value !== (store.get(DRAFT) ?? "")) refresh();
+			if (text.value !== (store.get(DRAFT()) ?? "")) refresh();
 		}, 1000);
 
 		clear.addEventListener("click", () => {
+			const waiting = rec.waiting(DRAFT());
+			if (waiting && !window.confirm(__("Delete the recording that is not transcribed yet?"))) return;
+			rec.clear(DRAFT());
 			text.value = "";
-			failed = null;
-			store.set(ID, "");
+			if (!asking) store.set(ID, "");
 			say("");
 			refresh();
 			text.focus();
@@ -187,26 +270,43 @@
 
 		send.addEventListener("click", async () => {
 			const sent = text.value;
-			if (busy || recorder || !sent.trim()) return;
+			if (send.disabled || !sent.trim()) return;
 			// The same id and text are saved once, however often this is sent.
+			const task = asking;
+			const room = estimating && !task ? estimate.room : null;
 			let saved = {};
-			try { saved = JSON.parse(store.get(ID)) || {}; } catch { /* none */ }
-			if (saved.text !== sent) saved = { id: newId(), text: sent };
-			store.set(ID, JSON.stringify(saved));
+			if (!task) {
+				try { saved = JSON.parse(store.get(ID)) || {}; } catch { /* none */ }
+				if (saved.text !== sent || saved.room !== room?.name) saved = { id: newId(), text: sent, room: room?.name };
+				store.set(ID, JSON.stringify(saved));
+			}
 			busy = "send";
 			text.readOnly = true;
 			say(__("Sending…"));
 			refresh();
 			try {
-				const page = screen.screen_doctype === "Quote Draft" ? review_page() : null;
+				const open_draft = review_page()?.draft?.name;
+				const target = task ? task.quote_draft : screen.screen_doctype === "Quote Draft" && screen.screen_name;
+				const open_room = room_page();
+				const on_room = !task && !room && screen.screen_doctype === "Room Walkthrough" && open_room?.room?.name === screen.screen_name;
+				const page = on_room ? open_room : !room && target && target === open_draft ? review_page() : null;
 				await page?.before_dictation();
-				const reply = await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen }));
+				const reply = task
+					? await call("answer", new URLSearchParams({ task: task.name, turn: task.turn, text: sent }))
+					: await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen, room_template: room?.name || "" }));
 				text.value = "";
-				store.set(ID, "");
+				if (task) {
+					set_asking(null);
+					frappe.pages["my-tasks"]?.my_tasks?.load();
+				} else store.set(ID, "");
 				review.hidden = true;
-				if (!reply.task) say(__("Sent and saved"));
+				if (!reply.task) {
+					say(__("Sent and saved"));
+					rooms = reply.room ? [reply.room] : [];
+					review.hidden = !rooms.length;
+				}
 				else {
-					say(__("Sent. Working it out…"));
+					say(room ? __("{0} sent. You can start the next room.", [room.title]) : __("Sent. Working it out…"));
 					page?.dictated();
 					follow(reply.name, Date.now());
 				}
@@ -221,6 +321,7 @@
 		// --- result -----------------------------------------------------------
 		let following = null;
 		let drafts = [];
+		let rooms = [];
 		function follow(dictation, since) {
 			following = dictation;
 			setTimeout(async () => {
@@ -239,18 +340,27 @@
 					return follow(dictation, since);
 				}
 				following = null;
-				if (recorder || busy || text.value.trim()) return; // do not talk over a new dictation
+				if (rec.state.recording || rec.state.starting || busy || asking || text.value.trim() || rec.waiting(DRAFT())) return; // do not talk over a new dictation
 				drafts = result?.drafts || [];
+				rooms = (result?.rooms || []).map((r) => r.name);
 				const tasks = result?.tasks || [];
 				const asked = tasks.find((t) => t.status === "Needs Input");
 				const failed_task = tasks.find((t) => t.status === "Failed");
-				const edited = tasks.length && tasks.every((t) => t.kind === "Edit");
-				if (drafts.length) {
-					say(drafts.length > 1 ? __("{0} drafts ready to review", [drafts.length]) : tasks[tasks.length - 1].summary);
+				const not_available = tasks.flatMap((t) => t.items).filter((i) => !i.available).length;
+				const edited = tasks.length && tasks.every((t) => t.kind === "Edit" || (t.kind === "Room" && t.status === "Done"));
+				if (asked && (asked.kind === "Edit" || !drafts.length)) set_asking(asked);
+				else if (failed_task && failed_task.kind === "Edit") say(__("Not done: {0}", [failed_task.error]));
+				else if (rooms.length) {
+					say(failed_task ? __("Not filled in: {0}", [failed_task.error]) : __("{0} ready to review", [result.rooms[0].title]));
 					review.hidden = false;
-				} else if (asked) say(asked.question);
-				else if (failed_task) say(__("Not done: {0}", [failed_task.error]));
-				else if (edited) say(__("Change made"));
+				} else if (edited) say(__("Change made"));
+				else if (drafts.length) {
+					let message = drafts.length > 1 ? __("{0} drafts ready to review", [drafts.length]) : __("1 draft ready to review");
+					if (asked) message += `. ${__("There is also a question in My Tasks")}`;
+					else if (not_available) message += `. ${__("{0} not available yet, saved in My Tasks", [not_available])}`;
+					say(message);
+					review.hidden = false;
+				} else if (failed_task) say(__("Not done: {0}", [failed_task.error]));
 				else if (tasks.length) say(__("Saved. Not available yet: {0}", [tasks[0].summary]));
 				else say(__("Still waiting. It is saved."));
 			}, 1500);
@@ -258,89 +368,93 @@
 		review.addEventListener("click", () => {
 			review.hidden = true;
 			say("");
-			if (drafts[0]) frappe.set_route("quote-review", drafts[0]);
-			button.click();
+			if (rooms[0]) frappe.set_route("room-review", rooms[0]);
+			else if (drafts[0]) frappe.set_route("quote-review", drafts[0]);
+			if (estimating) set_estimating(false);
+			toggle_box();
 		});
+		tasks_button.addEventListener("click", () => {
+			frappe.set_route("my-tasks");
+			toggle_box();
+		});
+
+		window.desk_dictation = {
+			// Open the box on a task's question. Called by My Tasks and Review Quote.
+			answer(task) {
+				if (rec.state.recording || rec.state.starting || busy) return frappe.show_alert(__("Finish the recording first"));
+				following = null;
+				open_box();
+				set_asking(task);
+				text.focus();
+			},
+			follow(dictation) {
+				follow(dictation, Date.now());
+			},
+			// Open the topics for the next room.
+			estimate() {
+				open_box();
+				if (!asking && !estimating) set_estimating(true);
+			},
+		};
 
 		// --- recording --------------------------------------------------------
-		async function transcribe(audio) {
-			busy = "transcribe";
-			failed = null;
-			say(__("Transcribing…"));
+		const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+		function show_recording(reason) {
+			const { recording, starting, seconds, quiet, error, note } = rec.state;
+			const waiting = rec.waiting(DRAFT());
+			const kept = __("The recording is kept on this device.");
+			if (starting) say(__("Starting…"));
+			else if (recording) {
+				let message = __("Recording {0}", [clock(seconds)]);
+				if (quiet) message += `. ${__("Quiet: stops in {0} s", [quiet])}`;
+				else if (error) message += `. ${__("No connection: {0}", [kept])}`;
+				say(message);
+			} else if (rec.unreadable(DRAFT())) say(__("Part of the recording could not be transcribed. {0}", [kept]));
+			else if (waiting && error) say(`${__("Waiting to transcribe: {0}.", [error])} ${kept}`);
+			else if (waiting) say(__("Transcribing…"));
+			else if (note === "refused") say(__("Microphone permission was refused"));
+			else if (note === "unavailable") say(__("The microphone is not available"));
+			else if (was_waiting) {
+				const why = { silence: __("Stopped after a minute of silence. "), taken: __("The microphone was taken away. "), long: __("Stopped after an hour. ") };
+				say((why[note] || "") + (text.value.trim() ? __("Check the text, then send") : __("No speech heard")));
+				rec.state.note = "";
+			}
+			was_waiting = Boolean(waiting || recording || reason === "stopped");
 			refresh();
-			try {
+		}
+		let was_waiting = false;
+		rec = window.__dd_recorder({
+			user,
+			async transcribe(audio) {
 				const body = new FormData();
 				body.append("audio", audio, "audio");
-				const { text: heard } = await call("transcribe", body);
-				if (heard) {
-					// Add to what is there. Never replace it.
-					const gap = text.value && !/\s$/.test(text.value) ? " " : "";
-					text.value += gap + heard;
-					text.scrollTop = text.scrollHeight;
-					say(__("Check the text, then Send"));
-				} else say(__("No speech heard"));
-			} catch (error) {
-				failed = audio;
-				say(`Not transcribed: ${error.message}`);
-			}
-			busy = "";
-			refresh();
-		}
-
-		async function start() {
-			if (!navigator.mediaDevices || !window.MediaRecorder) {
-				return say(__("Recording needs HTTPS or localhost. Typing and dictation apps still work."));
-			}
-			busy = "start";
-			refresh();
-			let stream;
-			try {
-				stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-				const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
-				const active = new MediaRecorder(stream, { ...(type && { mimeType: type }), audioBitsPerSecond: 48000 });
-				const parts = [];
-				const started = Date.now();
-				active.ondataavailable = (event) => event.data.size && parts.push(event.data);
-				active.onstop = () => {
-					clearInterval(tick);
-					stream.getTracks().forEach((track) => track.stop());
-					recorder = null;
-					const audio = new Blob(parts, { type: active.mimeType || type || "audio/webm" });
-					if (audio.size) transcribe(audio);
-					else {
-						say(__("Nothing was recorded"));
-						refresh();
-					}
-				};
-				// The system can take the microphone away (a call, for example).
-				stream.getTracks().forEach((track) => (track.onended = () => active.state !== "inactive" && active.stop()));
-				active.start(1000);
-				recorder = active;
-				const show = () => {
-					const seconds = Math.floor((Date.now() - started) / 1000);
-					say(`Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} of 3:00`);
-					if (seconds >= MAX_SECONDS && active.state !== "inactive") active.stop();
-				};
-				show();
-				tick = setInterval(show, 500);
-			} catch (error) {
-				stream?.getTracks().forEach((track) => track.stop());
-				recorder = null;
-				say(error.name === "NotAllowedError" ? __("Microphone permission was refused") : __("The microphone is not available"));
-			}
-			busy = "";
-			refresh();
-		}
+				return (await call("transcribe", body)).text;
+			},
+			on_text(heard, draft) {
+				// Add to what is there. Never replace it, and leave the cursor where it is.
+				const join = (before) => (before && !/\s$/.test(before) ? " " : "") + heard;
+				if (draft !== DRAFT()) return store.set(draft, (store.get(draft) || "") + join(store.get(draft) || ""));
+				text.setRangeText(join(text.value), text.value.length, text.value.length, "preserve");
+				if (document.activeElement !== text) text.scrollTop = text.scrollHeight;
+				store.set(draft, text.value);
+			},
+			on_change: show_recording,
+		});
 
 		record.addEventListener("click", () => {
-			if (recorder) {
-				if (recorder.state !== "inactive") recorder.stop();
-			} else if (!busy) start();
+			if (rec.state.recording) rec.stop();
+			else if (!navigator.mediaDevices || !window.MediaRecorder) {
+				say(__("Recording needs HTTPS or localhost. Typing and dictation apps still work."));
+			} else {
+				review.hidden = true;
+				rec.start(DRAFT());
+			}
 		});
-		retry.addEventListener("click", () => failed && !busy && transcribe(failed));
+		retry.addEventListener("click", () => rec.retry());
 		window.addEventListener("beforeunload", (event) => {
-			if (recorder || failed || busy === "transcribe") event.preventDefault();
+			if (rec.unsafe()) event.preventDefault();
 		});
+		rec.recover();
 
 		// Stop Frappe shortcuts and open dialogs from taking over the box.
 		// Nothing here cancels the event, so typing and pasting behave normally.

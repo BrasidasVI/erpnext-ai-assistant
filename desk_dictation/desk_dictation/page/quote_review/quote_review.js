@@ -25,7 +25,7 @@ class QuoteReview {
 	// --- load and save ------------------------------------------------------
 	async open(name) {
 		this.leave();
-		if (!name) return frappe.set_route("List", "Dictation Task");
+		if (!name) return frappe.set_route("my-tasks");
 		this.name = name;
 		this.body.empty();
 		try {
@@ -186,7 +186,8 @@ class QuoteReview {
 		const group = new frappe.ui.FieldGroup({
 			parent: card.find(".quote-review__fields"),
 			fields: [
-				{ fieldname: "description", label: __("Description"), fieldtype: "Data", change },
+				{ fieldname: "description", label: __("Description"), fieldtype: "Small Text", max_height: "72px", change },
+				{ fieldtype: "Section Break" },
 				{ fieldname: "item", label: __("Item"), fieldtype: "Link", options: "Item", change },
 				{ fieldtype: "Column Break" },
 				{ fieldname: "qty", label: __("Quantity"), fieldtype: "Float", change },
@@ -237,9 +238,23 @@ class QuoteReview {
 			add({ title: draft.status === "Confirmed" ? __("Confirmed") : __("Discarded"), theme: "green" });
 			return;
 		}
-		if (draft.busy) add({ title: __("Working on your change…"), theme: "blue" });
-		else if (draft.edit?.status === "Failed") add({ title: __("Your change was not made"), description: draft.edit.error, theme: "red" });
-		else if (draft.edit?.question) add({ title: draft.edit.question, theme: "blue" });
+		const scope = draft.edit?.kind === "Scope";
+		if (draft.busy) add({ title: scope ? __("Adding lines for the room…") : __("Working on your change…"), theme: "blue" });
+		else if (draft.edit?.status === "Failed") {
+			add({
+				title: scope ? __("The room's lines were not added") : __("Your change was not made"),
+				description: draft.edit.error,
+				theme: "red",
+				primary_action: scope ? { label: __("Try again"), onclick: () => this.retry_lines() } : undefined,
+			});
+		}
+		else if (draft.edit?.status === "Needs Input") {
+			add({
+				title: draft.edit.question,
+				theme: "yellow",
+				primary_action: { label: __("Answer"), onclick: () => window.desk_dictation?.answer(draft.edit) },
+			});
+		}
 		if (draft.changed.length) {
 			add({
 				title: __("{0} change(s) made from what you said", [draft.changed.length]),
@@ -255,6 +270,14 @@ class QuoteReview {
 				primary_action: { label: __("Yes"), onclick: () => this.set_party(draft.party_type, draft.party) },
 				secondary_action: { label: __("No"), onclick: () => this.set_party(null, null) },
 			});
+		}
+		const unpriced = draft.outcome === "Lead only" ? 0 : draft.lines.filter((l) => l.rate == null).length;
+		if (unpriced || draft.open_items.length) {
+			const why = [
+				unpriced && __("{0} line(s) without a price", [unpriced]),
+				draft.open_items.length && __("To verify: {0}", [draft.open_items.join("; ")]),
+			];
+			add({ title: __("Not a firm price yet"), description: why.filter(Boolean).join(". "), theme: "yellow" });
 		}
 		if (draft.missing.length) {
 			add({ title: __("Not in what you said"), description: draft.missing.join(", "), theme: "yellow" });
@@ -276,6 +299,8 @@ class QuoteReview {
 		const more = draft.siblings.length > 1;
 		page.set_primary_action(more ? __("Confirm & Next") : __("Confirm"), () => this.confirm());
 		if (more) page.set_secondary_action(__("Finish all"), () => this.finish());
+		for (const room of draft.rooms) page.add_menu_item(room.title, () => frappe.set_route("room-review", room.name));
+		page.add_menu_item(__("Add a room"), () => window.desk_dictation?.estimate());
 		page.add_menu_item(__("Discard"), () =>
 			frappe.confirm(__("Discard this draft? Nothing has been created from it."), async () => {
 				await this.settle();
@@ -340,6 +365,11 @@ class QuoteReview {
 		const values = { party_type, party };
 		if (party) values.outcome = EXISTING;
 		this.show(await this.call("save", { revision: this.draft.revision, values: JSON.stringify(values) }));
+	}
+
+	async retry_lines() {
+		await frappe.call({ method: "desk_dictation.api.retry", type: "POST", args: { task: this.draft.edit.name } });
+		this.open(this.name);
 	}
 
 	async undo() {
@@ -417,12 +447,12 @@ class QuoteReview {
 	// Leaves unconfirmed drafts where they are.
 	async finish() {
 		await this.settle();
-		frappe.set_route("List", "Dictation Task");
+		frappe.set_route("my-tasks");
 	}
 
 	go(next) {
 		if (next) frappe.set_route("quote-review", next);
-		else frappe.set_route("List", "Dictation Task");
+		else frappe.set_route("my-tasks");
 	}
 
 	// A change was dictated while this page is open.

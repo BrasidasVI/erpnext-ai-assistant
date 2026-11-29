@@ -1,0 +1,94 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-29 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "rule",
+  "disabled",
+  "check_section",
+  "when_topic",
+  "when_answer",
+  "then_topic",
+  "then_answer"
+ ],
+ "fields": [
+  {
+   "fieldname": "rule",
+   "fieldtype": "Small Text",
+   "label": "Rule",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "In plain words. The assistant always gets it."
+  },
+  {
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "check_section",
+   "fieldtype": "Section Break",
+   "label": "Check in room walkthroughs",
+   "description": "Optional. Separate several words with commas."
+  },
+  {
+   "fieldname": "when_topic",
+   "fieldtype": "Data",
+   "label": "When Topic",
+   "description": "For example: countertop, vanity top"
+  },
+  {
+   "fieldname": "when_answer",
+   "fieldtype": "Data",
+   "label": "When Answer",
+   "description": "For example: quartz, granite"
+  },
+  {
+   "fieldname": "then_topic",
+   "fieldtype": "Data",
+   "label": "Then Topic",
+   "description": "For example: sink mount"
+  },
+  {
+   "fieldname": "then_answer",
+   "fieldtype": "Data",
+   "label": "Then Answer",
+   "description": "For example: Undermount"
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-29 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Desk Dictation",
+ "name": "Estimate Rule",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Desk User",
+   "read": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "rule",
+ "track_changes": 0
+}

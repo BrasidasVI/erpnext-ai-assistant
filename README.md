@@ -10,6 +10,8 @@ plans move to `plans/completed/`.
 dev/up.sh                # build and start at http://localhost:8080
 dev/reload.sh            # after editing the app
 dev/test.sh              # run the tests on a throwaway site
+dev/check-ai.sh          # run fixed dictations through the real AI (uses your CLI login)
+dev/load-rooms.sh FILE    # add room types, topics and house rules from JSON kept outside this repo
 dev/down.sh              # stop (--delete also erases data and the model)
 ```
 
@@ -29,6 +31,6 @@ Use made-up data only. The Administrator password is in `dev/.env`.
 ## Assistant (testing)
 
 `dev/runner.sh` works out sent dictations with the Claude CLI under your own login. It reads through a
-gateway that cannot write and puts results in **Dictation Task**. Leads and quotes open in **Review
+gateway that cannot write and puts results in **My Tasks**, where its questions are answered. Leads and quotes open in **Review
 Quote**; Confirm creates them as the signed-in user. Quotations stay drafts.
 `RUNNER_PROVIDER=codex` uses Codex; that path has not been run with a signed-in account.

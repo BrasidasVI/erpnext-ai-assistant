@@ -239,6 +239,47 @@ class TestQuotes(IntegrationTestCase):
 		drafts.apply_edit(name, [change("set_line", line, "rate", "12.5")], "make it $12.50")
 		self.assertEqual(drafts.get(name)["lines"][1]["rate"], 12.5)
 
+	def test_unclear_edit_changes_nothing_until_answered(self):
+		[name] = self.make()
+		sent = api.send(secrets.token_hex(8), "make it cheaper")
+		sent["task"] = queue.enqueue(sent["name"], kind="Edit", quote_draft=name)
+		line = drafts.get(name)["lines"][0]["id"]
+		changes = [change("set_line", line, "rate", "35")]
+		frappe.set_user("Administrator")
+		for reply in ({"question": "What price?", "other_request": "also a new lead", "changes": changes},
+			{"question": None, "other_request": "also a new lead", "changes": changes}):
+			frappe.db.set_value("Dictation Task", sent["task"], {"status": "Processing", "grant_hash": "h" * 64})
+			row = frappe.db.get_value("Dictation Task", sent["task"],
+				["name", "owner", "dictation", "kind", "quote_draft", "input", "conversation"], as_dict=True)
+			queue._complete_edit(sent["task"], row, reply)
+			frappe.set_user(USER)
+			view = drafts.get(name)
+			if reply["question"]:
+				self.assertEqual((view["lines"][0]["rate"], view["edit"]["question"]), (42, "What price?"))
+				self.assertEqual(frappe.db.count("Dictation Task", {"dictation": sent["name"]}), 1)
+				api.answer(sent["task"], 0, "35 each")
+			else:
+				# The price was said in the answer, so it is accepted.
+				self.assertEqual(view["lines"][0]["rate"], 35)
+				self.assertEqual(frappe.db.count("Dictation Task", {"dictation": sent["name"]}), 2)
+			frappe.set_user("Administrator")
+
+	def test_finished_draft_cannot_be_changed_by_an_answer(self):
+		[name] = self.make()
+		sent = api.send(secrets.token_hex(8), "make it cheaper")
+		sent["task"] = queue.enqueue(sent["name"], kind="Edit", quote_draft=name)
+		frappe.db.set_value("Dictation Task", sent["task"], {"status": "Needs Input", "question": "?"})
+		drafts.discard(name)
+		self.assertRaises(frappe.ValidationError, api.answer, sent["task"], 0, "35")
+
+	def test_default_tax_is_added(self):
+		template = frappe.db.get_value("Sales Taxes and Charges Template", {"is_default": 1, "company": drafts.default_company()})
+		self.assertTrue(template)
+		[name] = self.make()
+		quotation = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
+		self.assertEqual((quotation.taxes_and_charges, quotation.total), (template, 840))
+		self.assertEqual((quotation.total_taxes_and_charges, quotation.grand_total), (42, 882))
+
 	def test_edit_is_locked_while_running(self):
 		[name] = self.make()
 		doc = frappe.get_doc("Quote Draft", name)

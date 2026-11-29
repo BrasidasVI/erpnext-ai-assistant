@@ -82,7 +82,7 @@ def _task_for_grant(grant: str):
 	return frappe.db.get_value(
 		"Dictation Task",
 		{"grant_hash": hash_grant(grant), "status": "Processing", "grant_expires": (">", now_datetime())},
-		["name", "owner", "dictation", "kind", "quote_draft", "input"],
+		["name", "owner", "dictation", "kind", "quote_draft", "room", "input", "conversation"],
 		as_dict=True,
 	)
 

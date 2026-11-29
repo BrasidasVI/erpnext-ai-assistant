@@ -113,6 +113,8 @@ def work(job: dict):
 	if "draft" in job:
 		prompt = "The draft:\n<draft>\n" + json.dumps(job["draft"]) + "\n</draft>\n"
 	prompt += "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
+	for turn in job.get("conversation") or []:
+		prompt += f"\nYou asked:\n<question>\n{turn['question']}\n</question>\nThey answered:\n<answer>\n{turn['answer']}\n</answer>"
 	started, reply = time.time(), {"task": job["task"], "grant": job["grant"]}
 	with tempfile.TemporaryDirectory() as folder:  # empty, so there is nothing to read in it
 		try:

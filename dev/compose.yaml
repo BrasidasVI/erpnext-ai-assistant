@@ -4,10 +4,12 @@
 name: desk-dictation
 
 x-app: &app
-  image: desk-dictation-dev
+  image: ${APP_IMAGE:-desk-dictation-dev}
   build:
     context: ..
     dockerfile: dev/Dockerfile
+    args:
+      ERPNEXT_VERSION: ${ERPNEXT_VERSION:-v16.61.0}
   volumes:
     - sites:/home/frappe/frappe-bench/sites
     - logs:/home/frappe/frappe-bench/logs

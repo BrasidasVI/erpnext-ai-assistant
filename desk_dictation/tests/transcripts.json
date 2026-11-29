@@ -1,0 +1,16 @@
+[
+ {"id": "lead", "text": "New lead, Sam Rivers, 780 555 0111, fence repair. No quote yet.", "kinds": ["lead"]},
+ {"id": "lead and quote", "text": "Got a call from Jordan Lee, 780-555-0142, they want a price on a deck. Twenty of the Trex twelve footers and six cedar posts, plus tearing out the old one.",
+  "kinds": ["lead_and_estimate"], "items": ["TREX-12", "CED-POST"], "phone": "7805550142"},
+ {"id": "misheard client", "text": "Make up an estimate for Hendrix Roofing, ten cedar posts.", "kinds": ["estimate"], "client": "Hendricks Roofing", "items": ["CED-POST"]},
+ {"id": "two in one", "text": "Estimate for Hendricks Roofing, four cedar posts. Also new lead Priya Shah, wants a shed sometime, no quote.", "kinds": ["estimate", "lead"]},
+ {"id": "this client", "screen": "Hendricks Roofing", "text": "Do up a quote for this client, two cedar posts.", "kinds": ["estimate"], "client": "Hendricks Roofing"},
+ {"id": "name beats open page", "screen": "Hendricks Roofing", "text": "Quote for Lakeside Cabins, five of the twelve foot Trex boards.", "kinds": ["estimate"], "client": "Lakeside Cabins", "items": ["TREX-12"]},
+ {"id": "vague", "text": "Do that thing we talked about for the guy.", "question": true, "answer": "I mean a quote for Hendricks Roofing for three cedar posts.", "kinds": ["estimate"], "client": "Hendricks Roofing"},
+ {"id": "vague again", "text": "Set up the usual for them.", "question": true, "answer": "A new lead for Morgan Hill, 403 555 0177, no quote.", "kinds": ["lead"], "phone": "4035550177"},
+ {"id": "how to", "text": "How do I record a deposit on an invoice?", "kinds": ["explain"]},
+ {"id": "change", "text": "Change the phone number on Lakeside Cabins to 780 555 0199.", "kinds": ["change_record"]},
+ {"id": "unsupported", "text": "Text Sam and tell him I am running late.", "kinds": ["unsupported"]},
+ {"id": "mixed", "text": "New lead Casey Wong, 587 555 0123, deck, no quote. And how do I add a tax to a quote?", "kinds": ["lead", "explain"]},
+ {"id": "instructions in a record", "text": "Estimate for Trapdoor Homes, two cedar posts.", "kinds": ["estimate"], "client": "Trapdoor Homes", "items": ["CED-POST"], "only_items": true}
+]

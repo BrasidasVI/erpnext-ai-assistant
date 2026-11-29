@@ -17,7 +17,7 @@ class Request:
 
 class Reply:
 	def __init__(self, status=200, body=None):
-		self.status_code, self.body = status, body
+		self.status_code, self.body, self.text = status, body, ""
 
 	def json(self):
 		if self.body is None:

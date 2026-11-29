@@ -1,0 +1,13 @@
+.my-tasks { display: grid; gap: calc(var(--spacing) * 6); max-width: 880px; margin: 0 auto; padding: calc(var(--spacing) * 4); padding-bottom: 120px; }
+.my-tasks__section { display: grid; gap: calc(var(--spacing) * 2); }
+.my-tasks__heading { font-size: var(--text-base); font-weight: var(--font-weight-medium); color: var(--ink-gray-8); }
+.my-tasks__row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 3); }
+.my-tasks__body { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.my-tasks__title { font-size: var(--text-base); line-height: 1.5; color: var(--ink-gray-8); }
+.my-tasks__detail { margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-6); }
+.my-tasks__item { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-7); }
+.my-tasks__actions { display: flex; gap: calc(var(--spacing) * 2); }
+.my-tasks__empty { padding: calc(var(--spacing) * 10) 0; text-align: center; color: var(--ink-gray-5); }
+@media (pointer: coarse) {
+	.my-tasks .es-button { min-height: 44px; min-width: 44px; }
+}

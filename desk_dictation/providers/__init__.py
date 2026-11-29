@@ -4,7 +4,11 @@ from dataclasses import dataclass
 
 
 class TranscriptionError(Exception):
-	"""Message is safe to show to the user."""
+	"""Message is safe to show to the user. Unreadable means that sending the same audio again will not help."""
+
+	def __init__(self, message: str, unreadable: bool = False):
+		super().__init__(message)
+		self.unreadable = unreadable
 
 
 @dataclass

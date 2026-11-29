@@ -36,6 +36,8 @@ class OpenAICompatibleProvider:
 			raise TranscriptionError("The speech server cannot be reached.") from None
 		if response.status_code == 503:
 			raise TranscriptionError("The speech server is busy or still starting. Try again shortly.")
+		if response.status_code in (413, 415, 422) or (response.status_code == 400 and "audio" in response.text[:500]):
+			raise TranscriptionError("The speech server could not read this recording.", unreadable=True)
 		if response.status_code != 200:
 			raise TranscriptionError(f"The speech server returned an error ({response.status_code}).")
 		try:

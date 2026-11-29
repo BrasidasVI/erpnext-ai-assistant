@@ -171,6 +171,70 @@ class TestAgent(IntegrationTestCase):
 			self.assertEqual(queue._claim().get("task"), expected)
 		self.assertEqual(frappe.db.get_value("Dictation Task", job["task"], "status"), "Failed")
 
+	def ask(self, question="Which client?"):
+		job = self.job()
+		queue._complete(job["task"], job["grant"], json.dumps({"question": question, "tasks": []}))
+		frappe.set_user(USER)
+		return job["task"]
+
+	def test_answer_continues_the_task(self):
+		task = self.ask()
+		reply = api.answer(task, 0, "Dana")
+		self.assertEqual(reply["task"], task)
+		self.assertEqual(api.answer(task, 0, "Dana"), reply)  # a second tap
+		self.assertRaises(frappe.ValidationError, api.answer, task, 0, "Someone else")
+		self.assertRaises(frappe.ValidationError, api.answer, task, 1, "Too early")
+		frappe.set_user("Administrator")
+		job = queue._claim()
+		self.assertEqual((job["task"], job["text"]), (task, "call Dana"))
+		self.assertEqual(job["conversation"], [{"question": "Which client?", "answer": "Dana"}])
+		# A second question keeps the first answer.
+		queue._complete(task, job["grant"], json.dumps({"question": "Which job?", "tasks": []}))
+		frappe.set_user(USER)
+		api.answer(task, 1, "The deck")
+		frappe.set_user("Administrator")
+		self.assertEqual(len(queue._claim()["conversation"]), 2)
+
+	def test_answer_a_day_later(self):
+		task = self.ask()
+		frappe.db.set_value("Dictation Task", task, "grant_expires", now_datetime() - timedelta(days=1))
+		api.answer(task, 0, "Dana")
+		frappe.set_user("Administrator")
+		self.assertEqual(queue._claim()["task"], task)
+
+	def test_only_the_owner_can_act_on_a_task(self):
+		task = self.ask()
+		frappe.set_user(OTHER)
+		for action in (lambda: api.answer(task, 0, "x"), lambda: api.retry(task), lambda: api.dismiss(task)):
+			self.assertRaises(frappe.DoesNotExistError, action)
+		self.assertEqual(api.my_tasks()["tasks"], [])
+
+	def test_my_tasks_retry_and_dismiss(self):
+		task = self.ask()
+		[row] = api.my_tasks()["tasks"]
+		self.assertEqual((row["name"], row["question"], row["turn"]), (task, "Which client?", 0))
+		self.assertNotIn("result", row)
+		self.assertRaises(frappe.ValidationError, api.retry, task)
+		api.dismiss(task)
+		self.assertEqual(api.my_tasks()["tasks"], [])
+		self.assertRaises(frappe.ValidationError, api.answer, task, 0, "x")
+		job = self.job()
+		queue._complete(job["task"], job["grant"], error="It broke")
+		frappe.set_user(USER)
+		self.assertRaises(frappe.ValidationError, api.answer, job["task"], 0, "x")
+		api.retry(job["task"])
+		frappe.set_user("Administrator")
+		self.assertEqual(queue._claim()["task"], job["task"])
+
+	def test_mixed_dictation_lists_each_part(self):
+		job = self.job()
+		base = {"client": None, "lines": [], "notes": None, "missing": []}
+		parts = [{**base, "kind": "lead", "summary": "New lead"}, {**base, "kind": "explain", "summary": "How do taxes work"}]
+		queue._complete(job["task"], job["grant"], json.dumps({"question": None, "tasks": parts}))
+		frappe.set_user(USER)
+		[row] = api.my_tasks()["partly"]
+		self.assertEqual([i["available"] for i in row["items"]], [True, False])
+
 	def test_runner_token(self):
 		for token in ("", "wrong"):
 			with patch.object(frappe, "get_request_header", return_value=token):

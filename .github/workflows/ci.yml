@@ -1,0 +1,30 @@
+# Made-up data and fake adapters only: no secrets, no AI usage. Not scheduled; run it by hand for a new version.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: ["compat/**"]
+  workflow_dispatch:
+    inputs:
+      erpnext_version:
+        description: ERPNext image tag, for example v16.61.0. Empty uses the pinned one.
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test
+        env:
+          REQUESTED: ${{ inputs.erpnext_version }}
+        run: |
+          if [ -n "$REQUESTED" ]; then export ERPNEXT_VERSION="$REQUESTED"; fi
+          dev/ci.sh

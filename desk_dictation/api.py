@@ -1,11 +1,20 @@
+import json
+
 import frappe
 from frappe import _
+from frappe.utils import cint
 
-from desk_dictation.agent.queue import enqueue
+from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue
 from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
+from desk_dictation.rooms import room as rooms
 
 MAX_AUDIO_BYTES = 15 * 1024 * 1024
-MAX_TEXT = 20_000
+MAX_TEXT = 60_000
+MAX_ANSWER = 5_000
+MAX_QUESTIONS = 10
+TASK_FIELDS = [
+	"name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "conversation", "result", "creation",
+]
 AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/ogg", "audio/wav"}
 
 
@@ -48,13 +57,15 @@ def transcribe():
 		text = get_provider(settings.provider, config).transcribe(audio, content_type)
 	except TranscriptionError as error:
 		# No traceback logging here: it could record the audio or the API key.
-		frappe.local.response.http_status_code = 502
+		frappe.local.response.http_status_code = 422 if error.unreadable else 502
 		return {"error": str(error)}
 	return {"text": text}
 
 
 @frappe.whitelist(methods=["POST"])
-def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", screen_name: str = ""):
+def send(
+	client_id: str, text: str, route: str = "", screen_doctype: str = "", screen_name: str = "", room_template: str = ""
+):
 	"""Save the reviewed text and queue it if the assistant is on. Sending a client_id again is harmless."""
 	_require_desk_user()
 	text = (text or "").strip()
@@ -64,6 +75,8 @@ def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", s
 		frappe.throw(_("The text is too long"))
 	if not client_id or len(client_id) > 64:
 		frappe.throw(_("Invalid request"))
+	if room_template and not frappe.db.exists("Room Template", room_template):
+		frappe.throw(_("This room type no longer exists"))
 	existing = {"client_id": client_id, "owner": frappe.session.user}
 	if name := frappe.db.get_value("Dictation", existing):
 		return _sent(name)
@@ -80,9 +93,17 @@ def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", s
 			raise
 		frappe.clear_messages()
 		return _sent(name)
+	room = rooms.make(room_template, doc.name, text).name if room_template else None
 	if frappe.get_cached_doc("Dictation Settings").assistant_enabled:
+		mine = {"name": screen_name, "owner": frappe.session.user, "status": "Open"}
+		if not room and screen_doctype == "Room Walkthrough" and frappe.db.get_value("Room Walkthrough", mine):
+			room = screen_name
 		draft = screen_name if screen_doctype == "Quote Draft" else None
-		if draft and frappe.db.get_value("Quote Draft", {"name": draft, "owner": frappe.session.user, "status": "Open"}):
+		if room:
+			task = enqueue(doc.name, kind="Room", room=room)
+			if room_template:
+				frappe.db.set_value("Room Walkthrough", room, "dictation_task", task)
+		elif draft and frappe.db.get_value("Quote Draft", mine):
 			enqueue(doc.name, kind="Edit", quote_draft=draft)
 		else:
 			enqueue(doc.name)
@@ -91,7 +112,8 @@ def send(client_id: str, text: str, route: str = "", screen_doctype: str = "", s
 
 def _sent(name: str) -> dict:
 	task = frappe.db.get_value("Dictation Task", {"dictation": name}, "name", order_by="creation")
-	return {"name": name, "task": task}
+	room = frappe.db.get_value("Room Walkthrough", {"dictation": name}, "name")
+	return {"name": name, "task": task, "room": room}
 
 
 @frappe.whitelist()
@@ -99,8 +121,103 @@ def task_status(dictation: str):
 	"""How the tasks from one dictation are going. Only the sender can ask."""
 	_require_desk_user()
 	mine = {"dictation": dictation, "owner": frappe.session.user}
-	tasks = frappe.get_all(
-		"Dictation Task", mine, ["name", "kind", "status", "summary", "question", "error"], order_by="creation"
-	)
+	tasks = frappe.get_all("Dictation Task", mine, TASK_FIELDS, order_by="creation")
 	drafts = frappe.get_all("Quote Draft", {**mine, "status": "Open"}, pluck="name", order_by="creation")
-	return {"tasks": tasks, "drafts": drafts}
+	rooms_open = frappe.get_all("Room Walkthrough", {**mine, "status": "Open"}, ["name", "title"])
+	return {"tasks": [_task_view(t) for t in tasks], "drafts": drafts, "rooms": rooms_open}
+
+
+def _task_view(task) -> dict:
+	items = []
+	if (task.kind or "Intake") == "Intake" and task.status not in ("Queued", "Processing"):
+		for entry in (json.loads(task.result or "{}") or {}).get("tasks", []):
+			items.append({"summary": entry["summary"], "available": entry["kind"] not in NOT_AVAILABLE})
+	turn = len(json.loads(task.conversation or "[]"))
+	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation")
+	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn}
+
+
+@frappe.whitelist()
+def my_tasks():
+	"""Everything the signed-in user still has to deal with, and what finished recently."""
+	_require_desk_user()
+	mine = {"owner": frappe.session.user}
+	open_statuses = ("Queued", "Processing", "Needs Input", "Failed", "Not Available")
+	waiting = frappe.get_all(
+		"Dictation Task", {**mine, "status": ("in", open_statuses)}, TASK_FIELDS, order_by="creation desc", limit=100
+	)
+	done = frappe.get_all(
+		"Dictation Task", {**mine, "status": "Done"}, TASK_FIELDS, order_by="modified desc", limit=10
+	)
+	drafts = frappe.get_all(
+		"Quote Draft", {**mine, "status": "Open"}, ["name", "title", "outcome", "contact_name", "creation"],
+		order_by="creation desc", limit=100,
+	)
+	rooms_open = frappe.get_all(
+		"Room Walkthrough", {**mine, "status": "Open"}, ["name", "title", "template", "creation"],
+		order_by="creation desc", limit=100,
+	)
+	# Parts of a dictation that cannot be done yet, when other parts could.
+	review = frappe.get_all(
+		"Dictation Task", {**mine, "status": "Needs Review"}, TASK_FIELDS, order_by="creation desc", limit=100
+	)
+	partly = [t for t in map(_task_view, review) if any(not i["available"] for i in t["items"])]
+	return {"tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
+
+
+def _own_task(name: str):
+	"""The task, locked, if it belongs to this user."""
+	_require_desk_user()
+	fields = ["name", "owner", "status", "kind", "quote_draft", "room", "dictation", "question", "conversation"]
+	row = frappe.db.get_value("Dictation Task", name, fields, as_dict=True, for_update=True)
+	if not row or row.owner != frappe.session.user:
+		frappe.throw(_("Not found"), frappe.DoesNotExistError)
+	return row
+
+
+def _requeue(row, **values):
+	if row.kind == "Room" and frappe.db.get_value("Room Walkthrough", row.room, "status") != "Open":
+		frappe.throw(_("This room is already finished, so it cannot be changed here"))
+	if row.kind in ("Edit", "Scope") and frappe.db.get_value("Quote Draft", row.quote_draft, "status") != "Open":
+		frappe.throw(_("This quote is already finished, so it cannot be changed here"))
+	values.update(status="Queued", attempts=0, question=None, error=None, grant_hash=None)
+	frappe.db.set_value("Dictation Task", row.name, values)
+	return {"name": row.dictation, "task": row.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def answer(task: str, turn: int, text: str):
+	"""Answer the task's question and carry on with it. Sending the same answer again is harmless."""
+	row = _own_task(task)
+	text = (text or "").strip()
+	if not text:
+		frappe.throw(_("There is no text to send"))
+	if len(text) > MAX_ANSWER:
+		frappe.throw(_("The text is too long"))
+	conversation, turn = json.loads(row.conversation or "[]"), cint(turn)
+	if 0 <= turn < len(conversation) and conversation[turn]["answer"] == text:
+		return {"name": row.dictation, "task": row.name}
+	if turn != len(conversation) or row.status != "Needs Input":
+		frappe.throw(_("This question has already been answered"))
+	if len(conversation) >= MAX_QUESTIONS:
+		frappe.throw(_("Too many questions. Dictate it again with more detail."))
+	conversation.append({"question": row.question, "answer": text})
+	return _requeue(row, conversation=json.dumps(conversation))
+
+
+@frappe.whitelist(methods=["POST"])
+def retry(task: str):
+	row = _own_task(task)
+	if row.status != "Failed":
+		frappe.throw(_("Only a failed task can be tried again"))
+	return _requeue(row)
+
+
+@frappe.whitelist(methods=["POST"])
+def dismiss(task: str):
+	"""Take a task off the list. The record and the dictation stay."""
+	row = _own_task(task)
+	if row.status not in ("Needs Input", "Failed", "Not Available"):
+		frappe.throw(_("This task cannot be dismissed now"))
+	frappe.db.set_value("Dictation Task", row.name, {"status": "Discarded"})
+	return {"status": "Discarded"}

@@ -3,7 +3,7 @@
 Status: the dictation box, recorder, local speech server and Send are built (local only, not hosted). The headless step
 (Phase 2) works with the Claude CLI for testing. Quote review (Phase 5) creates leads and
 draft quotations after Confirm. Nothing else is written to ERPNext business records.
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Goal
 
@@ -21,7 +21,7 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 - **Codex headless**, signed in with his ChatGPT Business workspace. He does not need an API key.
 - **Bring your own AI credential**, so other people can use the app.
 - **Text box and Send, with a built-in recorder.** Typing and third-party dictation apps work in the
-  same box. Audio is transcribed and dropped, never stored.
+  same box. The server never stores audio. The tablet keeps it only until its text is back.
 - **Speech:** Whisper large-v3 (8-bit, faster-whisper) in its own container, behind the OpenAI
   `/v1/audio/transcriptions` interface. Server URL, model and key are in Dictation Settings, so
   OpenAI or Groq is a settings change; other paid services need a small adapter.
@@ -94,6 +94,16 @@ Dictation apps may rewrite words or numbers, and the mod never sees the audio. C
 near-miss names against ERPNext and asks when unsure. The recorder sends the names in Dictation
 Settings as a glossary sentence, because a bare list of names had no effect in testing. The user should turn off training on his
 dictations and add client and product names to the app's dictionary.
+
+### Recording
+
+- Records until a minute of silence (at most an hour), and transcribes as it goes in pieces cut at pauses.
+- Silence is judged by level above the background noise, and by a minute of pieces without words, so a
+  noisy site does not keep it running.
+- Each piece is stored in the browser (IndexedDB) as it is recorded and deleted once its text is back.
+  Without a signal it waits and retries; after a reload or crash it is picked up again.
+- The screen is kept awake. A browser may still stop recording when the tablet is locked or the app is
+  in the background: check on the tablet.
 
 ### Candidate apps
 
@@ -172,6 +182,28 @@ Match Frappe v16's current look, so the app blends in:
 | Create a Lead or Quotation from dictation | Full-page dialog, then **Confirm** |
 | Read secrets, change code, change permissions | Not available |
 
+## Build estimate
+
+One room at a time: dictate, review, confirm, next room.
+
+- **Build estimate** grows the box to show a room's topics: tabs for the room type, tabs for its sections,
+  and short bullets as reminders. The open tab tells the assistant what kind of room it is.
+- **Edit topics** changes them in place and stops the microphone. Each topic is a Room Question record.
+  Rooms already dictated keep their own copy. Topics stay readable without a signal.
+- The assistant files what was said under the topics and ignores other people and side talk. Topics not
+  mentioned stay blank. A number that was not said is flagged.
+- **Review Room** shows every topic with **To verify** and **N/A**. Dictating there changes only what is
+  said, with Undo. **Confirm room** adds it to a new or open estimate (a Quote Draft).
+- Only then are the reviewed answers turned into unpriced quote lines. Items to verify are listed on the
+  estimate as "not a firm price yet". Room records are internal and never printed on the quote.
+- **House rules** are Estimate Rule records: plain words that go with every task, and optionally a check in
+  code (countertop quartz -> sink mount undermount) that fills a blank and flags a conflict. Not a skill,
+  because an AI may not load one, and records work with any provider.
+- Room types, topics and rules belong to the site, never to this repo (`dev/load-rooms.sh`).
+
+Not built: photos and sketches on a room, job codes linked to ERPNext, reopening a confirmed room, prices
+from measurements.
+
 ## Quote intake
 
 | Outcome | Result after Confirm |
@@ -205,6 +237,7 @@ Match Frappe v16's current look, so the app blends in:
 2. Flag price changes instead of silently replacing reviewed prices.
 3. Create the records through normal ERPNext validation, all or nothing.
 4. Ignore repeat taps.
+5. Add the company's default sales tax, as ERPNext's own form does in the browser.
 
 The Quotation stays a draft. He submits and sends it through the normal screens.
 
@@ -239,6 +272,9 @@ The Quotation stays a draft. He submits and sends it through the normal screens.
 | Dictation | Draft and sent text, screen snapshot |
 | Dictation Task (ERPNext already has a Task) | Type, status, pending question, result, links, before/after values |
 | Quote Draft | Extracted fields, manual edits, revisions |
+| Room Template, Room Question | Room types and their topics |
+| Room Walkthrough | One dictated room: answers, what is to be verified, its estimate |
+| Estimate Rule | House rules |
 
 - Dictation statuses: draft, sent, failed, discarded.
 - Task statuses: processing, needs input, needs review, done, failed, discarded.
@@ -313,8 +349,8 @@ Pass when:
 
 ### Phase 1: app skeleton and test stack
 
-Built so far: skeleton, stack, Dictation record, speech provider interface with a fake. Remaining:
-CI workflow.
+Built, including the CI workflow. `dev/ci.sh`, which it runs, passes locally in a clean stack; the workflow
+itself has not run, because the repo has no remote yet.
 
 Build: app skeleton in this repo, disposable Docker stack on pinned tags, the three record
 types, provider interfaces with fake adapters, CI.
@@ -351,7 +387,7 @@ Decide here: whether remaining usage can be detected.
 
 ### Phase 3: text box and Send
 
-Built, plus the recorder (3-minute limit, kept in memory for **Try again** if transcription fails).
+Built, plus the recorder (see Recording below).
 Checked in desktop Chrome only; the tablet checks below are open.
 
 Build: button, expanding text box, autosave, **Send**. Sending only saves.
@@ -367,8 +403,9 @@ Pass when:
 
 ### Phase 4: routing and questions
 
-Built: task determination, context gathering, several tasks in one, "not available". Remaining:
-answering a question, the fixed transcript set. **My Tasks** is the Dictation Task list for now.
+Built. `dev/check-ai.sh` runs 13 fixed dictations through the real AI; all pass with the Claude CLI. Answers
+resume the task with every earlier question and answer. A question about a dictated quote change applies
+nothing until it is answered. Open: the tablet and a signed-in Codex run.
 
 Build: task determination, silent context gathering, follow-up questions, checklist, **My Tasks**.
 No writes to ERPNext business records.
@@ -398,6 +435,18 @@ Pass when:
 - [ ] A dictated edit changes only what was asked, keeps manual edits and can be undone.
 - [ ] A draft reopens from its URL after a refresh and the next day.
 - [ ] **Finish all** leaves unconfirmed drafts in **My Tasks**.
+
+### Phase 5b: build estimate
+
+Built. Covered by automated tests and one run in desktop Chrome with the local speech model and the Claude
+CLI, including a lost connection and a page closed while recording. Open: the tablet, a real microphone and
+a signed-in Codex run.
+
+Pass when:
+- [ ] A real room is dictated on site, reviewed and added to an estimate, and then a second room.
+- [ ] Recording lasts through a whole room and stops by itself, with tools running nearby.
+- [ ] Losing the signal, locking the tablet and closing the app each lose no speech.
+- [ ] Topics are edited on the tablet and the next room uses them.
 
 ### Phase 6: version bump check
 
@@ -488,7 +537,8 @@ deployment. Until then, code is read-only.
 |---|---|
 | Can remaining Codex usage be detected? | Phase 2 (used in 8) |
 | Android tablet model and version (Wispr Flow and Superwhisper need 13+)? | Phase 0 |
-| Does he usually know the client before dictating? | Phase 5 |
+| Does he usually know the client before dictating? How are job codes assigned? | Phase 5 |
+| How does a walkthrough become a price? | Phase 5b |
 | Laptop model, storage size and type, battery health, charger? | Phase 7 |
 | Should bulk changes be excluded from automatic actions? | Phase 9 |
 | Will the laptop be used for anything else? | Phase 7 |
@@ -496,6 +546,8 @@ deployment. Until then, code is read-only.
 
 ## Assumptions to verify
 
+- **Alberta time:** UTC-6 all year since 2026. Frappe 16.61's browser code still has the old rule, so
+  `America/Edmonton` shows the wrong hour there. Use `America/Regina` until that is fixed upstream.
 - Hardware reported: RTX 3070, 32 GB RAM, Ryzen 7 5800. In a laptop these are probably the RTX 3070
   Laptop GPU (8 GB) and Ryzen 7 5800H. Confirm with `nvidia-smi` and `lscpu`.
 - 32 GB RAM is expected to cover ERPNext, MariaDB, Redis, the runner and a throwaway test stack.

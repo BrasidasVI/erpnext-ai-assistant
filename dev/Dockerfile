@@ -1,4 +1,5 @@
-FROM frappe/erpnext:v16.61.0
+ARG ERPNEXT_VERSION=v16.61.0
+FROM frappe/erpnext:${ERPNEXT_VERSION}
 COPY --chown=frappe:root pyproject.toml README.md apps/desk_dictation/
 COPY --chown=frappe:root desk_dictation apps/desk_dictation/desk_dictation
 RUN env/bin/python -m pip install --no-cache-dir --no-deps -e apps/desk_dictation \

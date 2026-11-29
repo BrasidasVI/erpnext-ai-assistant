@@ -1,0 +1,119 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "room_name",
+    "client",
+    "answers",
+    "notes"
+  ],
+  "properties": {
+    "room_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "client": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "spoken_name",
+        "match",
+        "doctype",
+        "record",
+        "phone",
+        "email",
+        "address"
+      ],
+      "properties": {
+        "spoken_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match": {
+          "type": "string",
+          "enum": [
+            "certain",
+            "possible",
+            "none"
+          ]
+        },
+        "doctype": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The exact name returned by a tool"
+        },
+        "phone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "answer",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The topic id, such as q7"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "known",
+              "verify",
+              "not_applicable"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

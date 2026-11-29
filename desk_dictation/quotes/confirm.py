@@ -119,6 +119,18 @@ def _make_lead(doc) -> str:
 	return lead.name
 
 
+def _add_taxes(quotation):
+	"""ERPNext's own form adds the default tax in the browser, so do the same here."""
+	from erpnext.controllers.accounts_controller import get_default_taxes_and_charges
+
+	if quotation.get("taxes"):
+		return
+	if not quotation.taxes_and_charges:
+		default = get_default_taxes_and_charges("Sales Taxes and Charges Template", company=quotation.company) or {}
+		quotation.taxes_and_charges = default.get("taxes_and_charges")
+	quotation.append_taxes_from_master()
+
+
 def _make_quotation(doc, lines) -> str:
 	existing = doc.outcome == "Estimate for existing client"
 	quotation = frappe.new_doc("Quotation")
@@ -149,6 +161,7 @@ def _make_quotation(doc, lines) -> str:
 			row.price_list_rate = row.rate
 		row.discount_percentage = row.discount_amount = row.margin_rate_or_amount = 0
 	quotation.ignore_pricing_rule = 1
+	_add_taxes(quotation)
 	quotation.run_method("calculate_taxes_and_totals")
 	quotation.insert()
 	if existing:

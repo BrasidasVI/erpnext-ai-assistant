@@ -89,7 +89,7 @@ def load(name: str, for_update=False, open_only=True):
 
 
 def busy_edit(name: str):
-	return frappe.db.exists("Dictation Task", {"quote_draft": name, "kind": "Edit", "status": ("in", ("Queued", "Processing"))})
+	return frappe.db.exists("Dictation Task", {"quote_draft": name, "kind": ("in", ("Edit", "Scope")), "status": ("in", ("Queued", "Processing"))})
 
 
 def check_revision(doc, revision):
@@ -99,22 +99,29 @@ def check_revision(doc, revision):
 
 def view(doc) -> dict:
 	lines = add_prices(doc, json.loads(doc.lines or "[]"))
+	from desk_dictation.rooms.room import for_quote
+
 	out = {k: doc.get(k) for k in (
 		"name", "status", "title", "outcome", "party_type", "party", "party_confirmed", "revision", "lead", "quotation", *CONTACT,
 	)}
 	last_edit = json.loads(doc.last_edit) if doc.last_edit else None
 	siblings = frappe.get_all(
 		"Quote Draft", {"dictation": doc.dictation, "owner": doc.owner, "status": "Open"}, pluck="name", order_by="creation"
-	)
+	) if doc.dictation else [doc.name]
+	rooms = for_quote(doc.name)
 	task = frappe.db.get_value(
-		"Dictation Task", {"quote_draft": doc.name, "kind": "Edit"}, ["status", "question", "error"],
-		order_by="creation desc", as_dict=True,
+		"Dictation Task", {"quote_draft": doc.name, "kind": ("in", ("Edit", "Scope")), "status": ("!=", "Discarded")},
+		["name", "kind", "dictation", "status", "question", "error", "conversation"], order_by="creation desc", as_dict=True,
 	)
+	if task:
+		task.update(quote_draft=doc.name, turn=len(json.loads(task.pop("conversation") or "[]")))
 	out.update(
 		lines=lines,
 		party_title=_party_title(doc),
 		missing=[m for m in (doc.missing or "").split("\n") if m],
-		text=frappe.db.get_value("Dictation", doc.dictation, "text"),
+		text="\n\n".join([*_said(doc), *rooms["said"]]),
+		rooms=rooms["rooms"],
+		open_items=rooms["open_items"],
 		changed=[c["path"] for c in last_edit] if last_edit else [],
 		busy=bool(busy_edit(doc.name)),
 		edit=task,
@@ -122,6 +129,15 @@ def view(doc) -> dict:
 		currency=frappe.db.get_value("Company", default_company(), "default_currency") if default_company() else None,
 	)
 	return out
+
+
+def _said(doc) -> list[str]:
+	"""The dictation, and the answers given before this draft was made."""
+	if not doc.dictation:
+		return []
+	conversation = frappe.db.get_value("Dictation Task", doc.dictation_task, "conversation")
+	answers = [turn["answer"] for turn in json.loads(conversation or "[]")]
+	return [frappe.db.get_value("Dictation", doc.dictation, "text") or "", *answers]
 
 
 def _party_title(doc):
@@ -183,12 +199,16 @@ def discard(name: str):
 
 
 def next_draft(doc):
+	if not doc.dictation:
+		return None
 	return frappe.db.get_value(
 		"Quote Draft", {"dictation": doc.dictation, "owner": doc.owner, "status": "Open"}, "name", order_by="creation"
 	)
 
 
 def finish_task(doc):
+	if not doc.dictation_task:
+		return
 	if not frappe.db.exists("Quote Draft", {"dictation_task": doc.dictation_task, "status": "Open"}):
 		done = frappe.db.exists("Quote Draft", {"dictation_task": doc.dictation_task, "status": "Confirmed"})
 		frappe.db.set_value("Dictation Task", doc.dictation_task, "status", "Done" if done else "Discarded")

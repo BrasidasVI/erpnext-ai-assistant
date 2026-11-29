@@ -1,0 +1,32 @@
+.room-review { display: grid; grid-template-columns: minmax(240px, 1fr) 2.2fr; gap: calc(var(--spacing) * 4); align-items: start; padding: calc(var(--spacing) * 4); padding-bottom: 120px; }
+.room-review__side { position: sticky; top: calc(var(--spacing) * 4); display: grid; gap: calc(var(--spacing) * 3); }
+.room-review__notices { display: grid; gap: calc(var(--spacing) * 2); }
+.room-review__main { display: grid; gap: calc(var(--spacing) * 3); min-width: 0; }
+.room-review__main.room-review__locked { opacity: 0.6; }
+.room-review__heading { font-size: var(--text-base); font-weight: var(--font-weight-medium); color: var(--ink-gray-8); }
+.room-review__text { max-height: 40vh; margin-top: calc(var(--spacing) * 2); overflow-y: auto; font-size: var(--text-base); line-height: 1.5; color: var(--ink-gray-7); white-space: pre-wrap; overflow-wrap: anywhere; }
+.room-review__filter { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); }
+.room-review__card { display: grid; gap: calc(var(--spacing) * 3); }
+.room-review__row { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr auto; gap: calc(var(--spacing) * 3); align-items: start; border-radius: var(--radius); }
+.room-review__row[hidden], .room-review__card[hidden] { display: none; }
+.room-review__label { display: flex; flex-wrap: wrap; gap: var(--spacing); align-items: center; margin: 0; padding-top: 5px; font-size: var(--text-base); color: var(--ink-gray-7); }
+.room-review__row textarea.form-control { height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; line-height: 1.5; resize: none; overflow: hidden; field-sizing: content; }
+.room-review__choices { display: none; flex-wrap: wrap; gap: var(--spacing); margin-top: var(--spacing); }
+.room-review__row:focus-within .room-review__choices { display: flex; }
+.room-review__states { display: flex; gap: var(--spacing); }
+.room-review__row.room-review__na textarea { opacity: 0.5; }
+.room-review__changed textarea.form-control { background-color: var(--surface-blue-1); box-shadow: 0 0 0 1px var(--outline-blue-1, var(--surface-blue-3)); }
+.room-review__pick { width: 100%; margin-bottom: calc(var(--spacing) * 2); }
+@media (pointer: coarse) {
+	.room-review textarea.form-control, .room-review input.form-control { min-height: 44px; padding-top: 10px; font-size: 16px; }
+	.room-review__label { padding-top: 12px; }
+	.room-review .es-button { min-height: 44px; min-width: 44px; }
+}
+@media (max-width: 991px), (orientation: portrait) {
+	.room-review { grid-template-columns: minmax(0, 1fr); }
+	.room-review__side { position: static; }
+	.room-review__text { max-height: 20vh; }
+}
+@media (max-width: 640px) {
+	.room-review__row { grid-template-columns: minmax(0, 1fr); gap: var(--spacing); }
+}

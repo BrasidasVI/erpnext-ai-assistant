@@ -11,22 +11,29 @@ import jsonschema
 from frappe.utils import now_datetime
 
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
+from desk_dictation.rooms import room as rooms
+from desk_dictation.rooms import rules
 
 LEASE_MINUTES = 6
 MAX_ATTEMPTS = 2
 HERE = Path(__file__).parent
+NOT_AVAILABLE = {"unsupported", "change_record", "explain"}
 
-
-FILES = {"Intake": ("prompt.md", "schema.json"), "Edit": ("prompt_edit.md", "schema_edit.json")}
+FILES = {
+	"Intake": ("prompt.md", "schema.json"),
+	"Edit": ("prompt_edit.md", "schema_edit.json"),
+	"Room": ("prompt_room.md", "schema_room.json"),
+	"Scope": ("prompt_scope.md", "schema_scope.json"),
+}
 
 
 def _schema(kind: str) -> dict:
 	return json.loads((HERE / FILES[kind][1]).read_text())
 
 
-def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None) -> str:
+def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None) -> str:
 	doc = frappe.new_doc("Dictation Task")
-	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text})
+	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room})
 	if owner:
 		doc.owner = owner
 	return doc.insert(ignore_permissions=True).name
@@ -55,7 +62,7 @@ def _claim():
 
 	now = now_datetime()
 	rows = frappe.db.sql(
-		"""select name, dictation, attempts, kind, quote_draft, input from `tabDictation Task`
+		"""select name, dictation, attempts, kind, quote_draft, room, input, conversation from `tabDictation Task`
 		where status = 'Queued' or (status = 'Processing' and grant_expires < %s)
 		order by creation limit 1 for update skip locked""",
 		now,
@@ -80,11 +87,14 @@ def _claim():
 		"task": row.name,
 		"grant": grant,
 		"text": row.input or frappe.db.get_value("Dictation", row.dictation, "text"),
-		"prompt": (HERE / FILES[kind][0]).read_text(),
+		"conversation": json.loads(row.conversation or "[]"),
+		"prompt": (HERE / FILES[kind][0]).read_text() + rules.for_prompt(),
 		"schema": _schema(kind),
 	}
 	if kind == "Edit":
 		job["draft"] = draft_for_ai(row.quote_draft)
+	elif kind == "Room":
+		job["draft"] = rooms.for_ai(row.room)
 	return job
 
 
@@ -114,11 +124,18 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		return {"status": "Failed"}
 	if row.kind == "Edit":
 		return _complete_edit(task, row, data)
+	if row.kind == "Room":
+		return _complete_room(task, row, data)
+	if row.kind == "Scope":
+		count = rooms.add_lines(row.room, row.quote_draft, data["lines"])
+		title = frappe.db.get_value("Room Walkthrough", row.room, "title")
+		_update(task, status="Done", summary=f"{title}: {count} quote line(s)", result=json.dumps(data, indent=1), grant_hash=None)
+		return {"status": "Done"}
 	_check_records(data, row.owner)
 	kinds = {t["kind"] for t in data["tasks"]}
 	if data["question"]:
 		status = "Needs Input"
-	elif not kinds or kinds <= {"unsupported", "change_record", "explain"}:
+	elif not kinds or kinds <= NOT_AVAILABLE:
 		status = "Not Available"
 	else:
 		status = "Needs Review"
@@ -135,16 +152,37 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 	return {"status": status}
 
 
-def _complete_edit(task, row, data):
+def _complete_room(task, row, data):
+	_check_records({"tasks": [{"client": data["client"], "lines": []}]}, row.owner)
 	said = row.input or frappe.db.get_value("Dictation", row.dictation, "text")
+	doc = frappe.db.get_value("Room Walkthrough", row.room, ["status", "dictation"], as_dict=True)
+	first = doc.dictation == row.dictation
+	count = rooms.apply_ai(row.room, data, said, first)
+	title = frappe.db.get_value("Room Walkthrough", row.room, "title")
+	if doc.status != "Open":
+		status = "Discarded"
+	else:
+		status = "Needs Review" if first else "Done"
+	_update(task, status=status, summary=f"{title}: {count} topic(s)", result=json.dumps(data, indent=1), grant_hash=None)
+	return {"status": status}
+
+
+def _complete_edit(task, row, data):
+	if data["question"]:
+		# Nothing is applied until it is answered, so the answer cannot apply a change twice.
+		_update(task, status="Needs Input", question=data["question"], summary="Change to a quote draft",
+			result=json.dumps(data, indent=1), grant_hash=None)
+		return {"status": "Needs Input"}
+	said = row.input or frappe.db.get_value("Dictation", row.dictation, "text")
+	said = "\n".join([said, *(turn["answer"] for turn in json.loads(row.conversation or "[]"))])
 	count = apply_edit(row.quote_draft, data["changes"], said)
 	if other := (data["other_request"] or "").strip():
 		enqueue(row.dictation, text=other[:5000], owner=row.owner)
-	status = "Needs Input" if data["question"] and not count else "Done"
+	status = "Done"
 	_update(
 		task,
 		status=status,
-		question=data["question"],
+		question=None,
 		summary=f"{count} change(s) to a quote draft",
 		result=json.dumps(data, indent=1),
 		grant_hash=None,

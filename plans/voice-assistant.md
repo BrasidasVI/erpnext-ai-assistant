@@ -29,6 +29,11 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 - **Auto is the only permission mode** once a task is defined.
 - **Version checks run on version bumps, not on a schedule.**
 - Code editing by voice is deferred (see the end).
+- **One quote per job**, with an internal breakdown by item and by room. What the client sees is his choice.
+- **5% GST** by default. No rounding in his breakdown; rounding on the quote is open.
+- **AI provider:** he accepts sending text to one, or the assistant cannot work. Claude is the alternative
+  to suggest. Letting his business use it needs its own supported sign-in; not designed yet.
+- **Text is kept 3 months.** ERPNext records are the lasting version.
 
 Working name: `desk-dictation` (app module `desk_dictation`). Plans live in this repo: active ones
 in `plans/`, finished ones in `plans/completed/`.
@@ -201,7 +206,8 @@ One room at a time: dictate, review, confirm, next room.
   because an AI may not load one, and records work with any provider.
 - Room types, topics and rules belong to the site, never to this repo (`dev/load-rooms.sh`).
 
-Not built: photos and sketches on a room, job codes linked to ERPNext, reopening a confirmed room, prices
+Not built: the internal breakdown by item and by room (lines carry the room only in their text),
+photos and sketches on a room, job codes linked to ERPNext, reopening a confirmed room, prices
 from measurements.
 
 ## Quote intake
@@ -279,6 +285,8 @@ The Quotation stays a draft. He submits and sends it through the normal screens.
 - Dictation statuses: draft, sent, failed, discarded.
 - Task statuses: processing, needs input, needs review, done, failed, discarded.
 - All records are included in backups.
+- What was said is deleted after 3 months (`retention.py`), except behind anything unfinished. The ERPNext
+  records stay. Text in older backups goes when those backups do.
 
 ## Version bumps
 
@@ -538,7 +546,8 @@ deployment. Until then, code is read-only.
 | Can remaining Codex usage be detected? | Phase 2 (used in 8) |
 | Android tablet model and version (Wispr Flow and Superwhisper need 13+)? | Phase 0 |
 | Does he usually know the client before dictating? How are job codes assigned? | Phase 5 |
-| How does a walkthrough become a price? | Phase 5b |
+| How does a walkthrough become a price? He probably has a formula. Deferred until he is asked | Phase 5b |
+| What does the quotation show, and does it round totals? Deferred, his choice | Phase 7 |
 | Laptop model, storage size and type, battery health, charger? | Phase 7 |
 | Should bulk changes be excluded from automatic actions? | Phase 9 |
 | Will the laptop be used for anything else? | Phase 7 |

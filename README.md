@@ -12,6 +12,7 @@ dev/reload.sh            # after editing the app
 dev/test.sh              # run the tests on a throwaway site
 dev/check-ai.sh          # run fixed dictations through the real AI (uses your CLI login)
 dev/load-rooms.sh FILE    # add room types, topics and house rules from JSON kept outside this repo
+dev/update-manual.py      # refresh the copy of ERPNext's manual
 dev/down.sh              # stop (--delete also erases data and the model)
 ```
 
@@ -31,6 +32,12 @@ Use made-up data only. The Administrator password is in `dev/.env`.
 ## Assistant (testing)
 
 `dev/runner.sh` works out sent dictations with the Claude CLI under your own login. It reads through a
-gateway that cannot write and puts results in **My Tasks**, where its questions are answered. Leads and quotes open in **Review
+gateway that can only read and make PDFs, and puts results in **My Tasks**, where its questions are answered. Leads and quotes open in **Review
 Quote**; Confirm creates them as the signed-in user. Quotations stay drafts.
 `RUNNER_PROVIDER=codex` uses Codex; that path has not been run with a signed-in account.
+
+## Manual
+
+`desk_dictation/manual/erpnext` is the text of ERPNext's manual, © Frappe Technologies Pvt. Ltd. and contributors,
+under CC BY-SA. See its [LICENSE.md](desk_dictation/manual/erpnext/LICENSE.md). It answers "how do I" questions
+together with this app's own page, [desk-dictation.md](desk_dictation/manual/desk-dictation.md).

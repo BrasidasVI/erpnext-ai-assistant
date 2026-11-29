@@ -1,7 +1,7 @@
-"""The only way the AI can see ERPNext: a small MCP server with read tools.
+"""The only way the AI can see ERPNext: a small MCP server with read tools, plus one that makes PDFs.
 
-Each call needs a task's short-lived grant, runs as the person who dictated, and runs in a
-read-only database transaction. It reuses Frappe's own MCP read tools, so Frappe's MCP server can
+Each call needs a task's short-lived grant and runs as the person who dictated. Every tool but make_pdf
+runs in a read-only database transaction. It reuses Frappe's own MCP read tools, so Frappe's MCP server can
 stay switched off.
 """
 
@@ -14,6 +14,9 @@ from frappe.utils import now_datetime
 from frappe.utils.response import json_handler
 from werkzeug.wrappers import Response
 
+from desk_dictation.agent import manual
+from desk_dictation.files import make_pdf
+
 PROTOCOL = "2025-11-25"
 READ_TOOLS = ("search_doctypes", "get_doctype_schema", "list_documents", "get_document", "count_documents")
 SCREEN_TOOL = {
@@ -22,6 +25,37 @@ SCREEN_TOOL = {
 	"inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 	"annotations": {"readOnlyHint": True},
 }
+SEARCH_MANUAL = {
+	"name": "search_manual",
+	"description": "Search ERPNext's manual and this app's help. Returns page names for read_manual.",
+	"inputSchema": {
+		"type": "object", "properties": {"query": {"type": "string", "maxLength": 200}},
+		"required": ["query"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+READ_MANUAL = {
+	"name": "read_manual",
+	"description": "Read one page found with search_manual.",
+	"inputSchema": {
+		"type": "object", "properties": {"page": {"type": "string", "maxLength": 200}},
+		"required": ["page"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+MAKE_PDF = {
+	"name": "make_pdf",
+	"description": "Make a PDF of one existing record and attach it there. The user gets a link. Only when they asked for a "
+	"PDF, printout or file of it.",
+	"inputSchema": {
+		"type": "object", "properties": {"doctype": {"type": "string"}, "name": {"type": "string"}},
+		"required": ["doctype", "name"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
+}
+# Questions and PDFs are asked for in a new dictation.
+INTAKE_TOOLS = {t["name"]: t for t in (SEARCH_MANUAL, READ_MANUAL, MAKE_PDF)}
+MAX_PDFS = 5
 MAX_LIST = 50
 MAX_REPLY = 60_000
 # Accounts, credentials, logs and this app's own records. Record types with a password field are
@@ -68,7 +102,7 @@ def mcp():
 	elif method == "ping":
 		body["result"] = {}
 	elif method == "tools/list":
-		body["result"] = {"tools": [t.definition() for t in _tools().values()] + [SCREEN_TOOL]}
+		body["result"] = {"tools": [t.definition() for t in _tools().values()] + [SCREEN_TOOL, *_extra(task).values()]}
 	elif method == "tools/call" and isinstance(params, dict):
 		body["result"] = call_tool(task, params.get("name"), params.get("arguments") or {})
 	else:
@@ -87,6 +121,10 @@ def _task_for_grant(grant: str):
 	)
 
 
+def _extra(task) -> dict:
+	return INTAKE_TOOLS if (task.kind or "Intake") == "Intake" else {}
+
+
 def _tools() -> dict:
 	from frappe.mcp import tools
 
@@ -95,14 +133,22 @@ def _tools() -> dict:
 
 def call_tool(task, name, arguments) -> dict:
 	tools = _tools()
-	if name != "get_screen_context" and name not in tools:
+	if name != "get_screen_context" and name not in tools and name not in _extra(task):
 		return _error("This tool is not available")
 	if not isinstance(arguments, dict):
 		return _error("Invalid arguments")
 	before = frappe.session.user
+	made = None
+	if name == "make_pdf":
+		frappe.db.savepoint("make_pdf")
 	try:
 		if not frappe.db.get_value("User", task.owner, "enabled"):
 			raise Refused("Not permitted")
+		if name == "make_pdf":
+			# The one tool that writes: a file on a record this user can already print and change.
+			frappe.set_user(task.owner)
+			made = _make_pdf(task, arguments)
+			return made
 		with frappe.db.read_only():
 			frappe.set_user(task.owner)
 			if SYSTEM_USER_ROLE not in frappe.get_roles():
@@ -112,6 +158,11 @@ def call_tool(task, name, arguments) -> dict:
 					"Dictation", task.dictation, ["route", "screen_doctype", "screen_name"], as_dict=True
 				)
 				result = _text(value or {})
+			elif name == "search_manual":
+				result = _text(manual.search(str(arguments.get("query") or "")[:200]))
+			elif name == "read_manual":
+				page = manual.read(str(arguments.get("page") or ""))
+				result = _text(page) if page else _error("No such page")
 			else:
 				_check(name, arguments)
 				result = _run(tools[name], arguments)
@@ -125,11 +176,35 @@ def call_tool(task, name, arguments) -> dict:
 		# Details could contain data the user may not see.
 		result = _error("The tool failed. Check the arguments.")
 	finally:
+		if name == "make_pdf" and made is None:
+			frappe.db.rollback(save_point="make_pdf")
 		frappe.set_user(before)
 		frappe.clear_messages()
 	if len(json.dumps(result)) > MAX_REPLY:
 		return _error("Too much data. Ask for fewer records or fields.")
 	return result
+
+
+def _make_pdf(task, arguments) -> dict:
+	doctype, name = arguments.get("doctype"), arguments.get("name")
+	if SYSTEM_USER_ROLE not in frappe.get_roles() or not isinstance(name, str):
+		raise Refused("Not permitted")
+	_check("get_document", {"doctype": doctype})
+	if not frappe.db.exists(doctype, name):
+		raise frappe.DoesNotExistError
+	# The lock makes a second call for the same record wait, then find the first one's file.
+	files = json.loads(frappe.db.get_value("Dictation Task", task.name, "files", for_update=True) or "[]")
+	modified = str(frappe.db.get_value(doctype, name, "modified"))
+	done = next((f for f in files if (f["doctype"], f["name"], f["modified"]) == (doctype, name, modified)), None)
+	if not done:
+		if len(files) >= MAX_PDFS:
+			raise Refused("Too many PDFs in one dictation")
+		done = make_pdf(doctype, name)
+		files = [f for f in files if (f["doctype"], f["name"]) != (doctype, name)] + [done]
+		frappe.db.set_value("Dictation Task", task.name, "files", json.dumps(files), update_modified=False)
+	if done.get("held"):
+		return _text({"status": "held", "why": "These lines have no price. The user is asked whether to go ahead.", "lines": done["held"]})
+	return _text({"status": "made", "file_name": done["file_name"], "attached_to": [doctype, name]})
 
 
 def _run(tool, arguments) -> dict:

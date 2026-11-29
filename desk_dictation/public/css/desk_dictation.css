@@ -64,3 +64,14 @@
 	.dd-topics .es-button, .dd-handle { min-width: 44px; }
 	.dd-topics input.form-control { font-size: 16px; }
 }
+
+/* PDFs and answers. Also used in My Tasks. */
+.dd-result { max-height: 40vh; margin-bottom: calc(var(--spacing) * 2); overflow-y: auto; overscroll-behavior: contain; }
+.dd-result[hidden] { display: none; }
+.dd-file { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); padding: var(--spacing) 0; }
+.dd-file span:first-child { flex: 1 1 180px; overflow-wrap: anywhere; }
+.dd-answer + .dd-answer, .dd-answer + .dd-file { margin-top: calc(var(--spacing) * 2); }
+.dd-answer-text { line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.dd-answer-note { margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-6); }
+.dd-answer-note a { text-decoration: underline; }
+@media (pointer: coarse) { .dd-file .es-button { min-height: 44px; } }

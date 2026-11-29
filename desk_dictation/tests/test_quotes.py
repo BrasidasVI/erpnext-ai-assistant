@@ -4,8 +4,9 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import add_months, getdate
 
-from desk_dictation import api
+from desk_dictation import api, files
 from desk_dictation.agent import queue
 from desk_dictation.quotes import confirm as confirming
 from desk_dictation.quotes import draft as drafts
@@ -70,6 +71,7 @@ class TestQuotes(IntegrationTestCase):
 	def confirm(self, name, **kwargs):
 		view = drafts.get(name)
 		kwargs.setdefault("create_anyway", True)
+		kwargs.setdefault("unpriced_ok", True)
 		reviewed = json.dumps({line["id"]: line["rate"] for line in view["lines"]})
 		return confirming.confirm(name, view["revision"], reviewed=reviewed, **kwargs)
 
@@ -88,6 +90,58 @@ class TestQuotes(IntegrationTestCase):
 		self.assertEqual((quotation.docstatus, quotation.quotation_to, quotation.party_name), (0, "Lead", result["lead"]))
 		self.assertEqual([(r.qty, r.rate) for r in quotation.items], [(20, 42), (1, 0)])
 		self.assertEqual(quotation.owner, USER)
+
+	def test_unpriced_lines_are_listed_and_can_be_accepted(self):
+		[name] = self.make()
+		before = self.counts()
+		result = self.confirm(name, unpriced_ok=False)
+		self.assertEqual((result["status"], result["lines"]), ("unpriced", ["Line 2: Remove old deck"]))
+		self.assertEqual(self.counts(), before)
+		quotation = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
+		# Submitting is checked again, however it is done.
+		self.assertRaisesRegex(frappe.ValidationError, "Remove old deck", quotation.submit)
+		quotation.reload()
+		files.submit_unpriced(quotation.name, json.dumps(["Line 1: something else"]))
+		self.assertRaises(frappe.ValidationError, quotation.submit)
+		quotation.reload()
+		files.submit_unpriced(quotation.name, json.dumps(files.unpriced_lines(quotation.name)))
+		quotation.submit()
+		self.assertEqual(quotation.docstatus, 1)
+
+	def test_priced_quotation_submits_and_a_gift_is_not_unpriced(self):
+		[name] = self.make(entry(lines=[{"description": "Deck boards", "qty": 2, "unit": "Nos", "item": "DD-TREX"}]))
+		self.assertEqual(self.confirm(name, unpriced_ok=False)["status"], "confirmed")
+		quotation = frappe.get_doc("Quotation", drafts.get(name)["quotation"])
+		quotation.items[0].update({"discount_percentage": 100, "rate": 0})
+		quotation.save()
+		self.assertEqual((quotation.items[0].rate, files.unpriced(quotation)), (0, []))
+		quotation.submit()
+
+	def test_line_text_is_not_repeated(self):
+		long = "Supply and install cabinets. " + "Includes soft close hinges and crown moulding on every box. " * 4
+		lines = [{"description": d, "qty": 1, "unit": "Nos", "item": i} for d, i in (("Remove old deck", None), (long, None), ("Trex", "DD-TREX"))]
+		[name] = self.make(entry(lines=lines))
+		rows = frappe.get_doc("Quotation", self.confirm(name)["quotation"]).items
+		self.assertEqual((rows[0].item_name, rows[0].description or ""), ("Remove old deck", ""))
+		self.assertEqual(f"{rows[1].item_name} {rows[1].description}", long.strip())
+		self.assertLessEqual(len(rows[1].item_name), 140)
+		self.assertEqual(rows[2].description or "", "")
+		for text in ("x" * 300, "word " * 60, "a. b", "First part\nsecond " + "y" * 200):
+			start, rest = confirming.split_name(text)
+			self.assertEqual((start + rest).replace(" ", "").replace("\n", ""), text.replace(" ", "").replace("\n", ""))
+			self.assertLessEqual(len(start), 140)
+
+	def test_valid_till_follows_the_site_default(self):
+		frappe.db.set_single_value("CRM Settings", "default_valid_till", "45")
+		try:
+			[name] = self.make()
+			quotation = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
+			self.assertEqual((quotation.valid_till - quotation.transaction_date).days, 45)
+		finally:
+			frappe.db.set_single_value("CRM Settings", "default_valid_till", "")
+		[name] = self.make()
+		quotation = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
+		self.assertEqual(quotation.valid_till, getdate(add_months(quotation.transaction_date, 1)))
 
 	def test_lead_only(self):
 		[name] = self.make(entry("lead", lines=[]))

@@ -18,7 +18,9 @@
   "quote_draft",
   "input",
   "conversation",
-  "room"
+  "room",
+  "files",
+  "answers"
  ],
  "fields": [
   {
@@ -122,10 +124,25 @@
    "label": "Room",
    "read_only": 1,
    "options": "Room Walkthrough"
+  },
+  {
+   "description": "PDFs made or on hold",
+   "fieldname": "files",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Files",
+   "read_only": 1
+  },
+  {
+   "fieldname": "answers",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Answers",
+   "read_only": 1
   }
  ],
  "links": [],
- "modified": "2026-11-29 18:00:00.000000",
+ "modified": "2026-11-29 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Dictation Task",

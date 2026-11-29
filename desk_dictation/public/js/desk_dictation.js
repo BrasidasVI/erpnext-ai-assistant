@@ -60,6 +60,7 @@
 				</div>
 				<div class="dd-estimate" hidden></div>
 				<div class="dd-question" hidden></div>
+				<div class="dd-result" hidden></div>
 				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences"></textarea>
 				<div class="dd-status" role="status"></div>
 				<div class="dd-actions">
@@ -78,6 +79,7 @@
 			".dd-button", ".dd-text", ".dd-status", ".dd-record", ".dd-retry", ".dd-clear", ".dd-review", ".dd-send",
 			".dd-later", ".dd-tasks", ".dd-question", ".dd-head label", ".dd-build", ".dd-estimate",
 		].map($);
+		const result_box = $(".dd-result");
 		review.hidden = later.hidden = true;
 		const set_face = (element, icon, label) => {
 			element.querySelector("svg").outerHTML = frappe.utils.icon(icon, "sm", "", "", "", true);
@@ -190,6 +192,26 @@
 		}
 		const say = (message) => (status.textContent = message);
 
+		// PDFs and answers that are ready, until the next dictation.
+		function show_result(tasks = []) {
+			result_box.replaceChildren();
+			for (const task of tasks) {
+				for (const answer of task.answers) result_box.append(window.__dd_files.answer_body(answer));
+				for (const file of task.files) {
+					const row = document.createElement("div");
+					row.className = "dd-file";
+					const name = document.createElement("span");
+					name.textContent = file.held ? __("{0} has lines without a price", [file.title]) : file.file_name;
+					row.append(name);
+					const after = (what) => (what === "left" ? toggle_box() : show_result(tasks));
+					for (const action of window.__dd_files.file_actions(task, file, after)) frappe.ui.button({ size: "sm", ...action }).appendTo(row);
+					result_box.append(row);
+				}
+			}
+			result_box.hidden = !result_box.children.length;
+			layout();
+		}
+
 		function set_asking(task) {
 			store.set(DRAFT(), text.value);
 			asking = task;
@@ -283,6 +305,7 @@
 			busy = "send";
 			text.readOnly = true;
 			say(__("Sending…"));
+			show_result();
 			refresh();
 			try {
 				const open_draft = review_page()?.draft?.name;
@@ -345,6 +368,8 @@
 				rooms = (result?.rooms || []).map((r) => r.name);
 				const tasks = result?.tasks || [];
 				const asked = tasks.find((t) => t.status === "Needs Input");
+				show_result(tasks.filter((t) => t.files.length || t.answers.length));
+				const ready = !result_box.hidden;
 				const failed_task = tasks.find((t) => t.status === "Failed");
 				const not_available = tasks.flatMap((t) => t.items).filter((i) => !i.available).length;
 				const edited = tasks.length && tasks.every((t) => t.kind === "Edit" || (t.kind === "Room" && t.status === "Done"));
@@ -361,7 +386,8 @@
 					say(message);
 					review.hidden = false;
 				} else if (failed_task) say(__("Not done: {0}", [failed_task.error]));
-				else if (tasks.length) say(__("Saved. Not available yet: {0}", [tasks[0].summary]));
+				else if (ready && !not_available) say(tasks.some((t) => t.files.some((f) => f.held)) ? __("Check before the PDF is made") : __("Ready"));
+				else if (tasks.length) say(__("Saved. Not available yet: {0}", [tasks.flatMap((t) => t.items).find((i) => !i.available)?.summary || tasks[0].summary]));
 				else say(__("Still waiting. It is saved."));
 			}, 1500);
 		}
@@ -447,6 +473,7 @@
 				say(__("Recording needs HTTPS or localhost. Typing and dictation apps still work."));
 			} else {
 				review.hidden = true;
+				show_result();
 				rec.start(DRAFT());
 			}
 		});

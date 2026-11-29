@@ -48,6 +48,12 @@ def send():
 		frappe.get_doc({"doctype": "Item", "item_code": code, "item_name": name, "item_group": "All Item Groups",
 			"stock_uom": "Nos", "is_stock_item": 0}).insert()
 		frappe.get_doc({"doctype": "Item Price", "item_code": code, "price_list": price_list, "price_list_rate": rate}).insert()
+	for customer, rate in (("Lakeside Cabins", 900), ("Hendricks Roofing", 0)):
+		quotation = frappe.new_doc("Quotation")
+		quotation.update({"quotation_to": "Customer", "party_name": customer, "order_type": "Sales"})
+		for text, price in (("Deck", 500), ("Stairs", rate)):
+			quotation.append("items", {"item_name": text, "qty": 1, "uom": "Nos", "conversion_factor": 1, "rate": price})
+		quotation.insert()
 	settings = frappe.get_doc("Dictation Settings")
 	settings.update({"assistant_enabled": 1, "runner_token": os.environ["RUNNER_TOKEN"]})
 	settings.save()
@@ -68,37 +74,54 @@ def _task(case):
 
 def answer_questions():
 	_guard()
+	asked_ids = []
 	for case in cases():
 		task = _task(case)
 		asked = task.status == "Needs Input"
 		if asked != bool(case.get("question")):
 			print(f"FAIL  {case['id']}: {'asked' if asked else 'did not ask'}: {task.question or task.summary or task.error}")
+		if asked:
+			asked_ids.append(case["id"])
 		if asked and case.get("answer"):
 			frappe.set_user(USER)
 			api.answer(task.name, 0, case["answer"])
 			frappe.set_user("Administrator")
+	frappe.db.set_default("dd_evaluate_asked", json.dumps(asked_ids))
 	frappe.db.commit()
 
 
 def check():
 	_guard()
 	failed = 0
+	asked_ids = json.loads(frappe.db.get_default("dd_evaluate_asked") or "[]")
 	for case in cases():
 		task = _task(case)
 		tasks = json.loads(task.result or "{}").get("tasks", [])
+		files, answers = json.loads(task.files or "[]"), json.loads(task.answers or "[]")
 		got = {
-			"kinds": sorted(t["kind"] for t in tasks),
+			# The reply of a finished task is deleted, but its files and answers stay.
+			"kinds": sorted(t["kind"] for t in tasks) or ["pdf"] * bool(files) + ["explain"] * bool(answers),
 			"client": next((t["client"]["record"] for t in tasks if t["client"] and t["client"]["record"]), None),
 			"items": sorted({line["item"] for t in tasks for line in t["lines"] if line["item"]}),
 			"phone": next((re.sub(r"\D", "", t["client"]["phone"]) for t in tasks if t["client"] and t["client"]["phone"]), None),
 		}
-		asked = bool(json.loads(task.conversation or "[]")) or task.status == "Needs Input"
+		asked = case["id"] in asked_ids or task.status == "Needs Input"
 		wrong = [k for k in ("client", "phone") if k in case and got[k] != case[k]]
 		wrong += ["kinds"] if got["kinds"] != sorted(case["kinds"]) else []
 		wrong += ["items"] if not set(case.get("items", [])) <= set(got["items"]) else []
 		wrong += ["extra items"] if case.get("only_items") and got["items"] != sorted(case["items"]) else []
 		wrong += ["question"] if asked != bool(case.get("question")) else []
 		wrong += ["status"] if task.status in ("Failed", "Needs Input", "Queued", "Processing") else []
+		if "pdf" in case:
+			right = len(files) == 1 and files[0]["title"] == case["pdf"] and bool(files[0].get("held")) == bool(case.get("held"))
+			wrong += [] if right else [f"pdf {files}"]
+		else:
+			wrong += ["unwanted pdf"] if files else []
+		urls = [p["url"] for a in answers for p in a["pages"]]
+		if "page" in case and not any(u is None if case["page"] is None else (u or "").endswith(case["page"]) for u in urls):
+			wrong += [f"pages {urls}"]
+		if "covered" in case and [a["covered"] for a in answers] != [case["covered"]]:
+			wrong += ["covered"]
 		failed += bool(wrong)
 		print(f"{'FAIL' if wrong else 'ok'}    {case['id']}" + (f": {', '.join(wrong)}; {task.status} {got} {task.error or ''}" if wrong else ""))
 	if json.loads(frappe.db.get_default("dd_evaluate_state")) != _state():

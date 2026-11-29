@@ -5,6 +5,7 @@ from frappe import _
 from frappe.utils import cint
 
 from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue
+from desk_dictation.files import make_pdf
 from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
 from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import room as rooms
@@ -15,6 +16,7 @@ MAX_ANSWER = 5_000
 MAX_QUESTIONS = 10
 TASK_FIELDS = [
 	"name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "conversation", "result", "creation",
+	"files", "answers",
 ]
 AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/ogg", "audio/wav"}
 
@@ -132,10 +134,12 @@ def _task_view(task) -> dict:
 	items = []
 	if (task.kind or "Intake") == "Intake" and task.status not in ("Queued", "Processing"):
 		for entry in (json.loads(task.result or "{}") or {}).get("tasks", []):
-			items.append({"summary": entry["summary"], "available": entry["kind"] not in NOT_AVAILABLE})
+			done = entry["kind"] not in NOT_AVAILABLE and (entry["kind"] != "pdf" or task.files)
+			items.append({"summary": entry["summary"], "available": bool(done), "kind": entry["kind"]})
 	turn = len(json.loads(task.conversation or "[]"))
 	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation")
-	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn}
+	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn,
+		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]")}
 
 
 @frappe.whitelist()
@@ -158,12 +162,16 @@ def my_tasks():
 		"Room Walkthrough", {**mine, "status": "Open"}, ["name", "title", "template", "creation"],
 		order_by="creation desc", limit=100,
 	)
-	# Parts of a dictation that cannot be done yet, when other parts could.
+	# Dictations with a draft still to review, and something else that is done or cannot be done yet.
 	review = frappe.get_all(
 		"Dictation Task", {**mine, "status": "Needs Review"}, TASK_FIELDS, order_by="creation desc", limit=100
 	)
-	partly = [t for t in map(_task_view, review) if any(not i["available"] for i in t["items"])]
-	return {"tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
+	partly = [t for t in map(_task_view, review) if t["files"] or t["answers"] or any(not i["available"] for i in t["items"])]
+	held = frappe.get_all(
+		"Dictation Task", {**mine, "status": ("not in", ("Discarded", *open_statuses)), "files": ("like", '%"held"%')},
+		TASK_FIELDS, order_by="creation desc", limit=20,
+	)
+	return {"held": [_task_view(t) for t in held], "tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
 
 
 def _own_task(name: str):
@@ -218,8 +226,22 @@ def retry(task: str):
 def dismiss(task: str):
 	"""Take a task off the list. The record and the dictation stay."""
 	row = _own_task(task)
-	if row.status not in ("Needs Input", "Failed", "Not Available"):
+	if row.status not in ("Needs Input", "Failed", "Not Available", "Done"):
 		frappe.throw(_("This task cannot be dismissed now"))
 	frappe.db.set_value("Dictation Task", row.name, {"status": "Discarded"})
 	clear_finished()
 	return {"status": "Discarded"}
+
+
+@frappe.whitelist(methods=["POST"])
+def make_held_pdf(task: str, doctype: str, name: str):
+	"""The user saw which lines have no price and wants the PDF anyway."""
+	_own_task(task)
+	files = json.loads(frappe.db.get_value("Dictation Task", task, "files") or "[]")
+	index = next((i for i, f in enumerate(files) if (f["doctype"], f["name"]) == (doctype, name)), None)
+	if index is None:
+		frappe.throw(_("Not found"), frappe.DoesNotExistError)
+	if files[index].get("held"):
+		files[index] = make_pdf(doctype, name, allow_unpriced=True)
+		frappe.db.set_value("Dictation Task", task, "files", json.dumps(files), update_modified=False)
+	return files[index]

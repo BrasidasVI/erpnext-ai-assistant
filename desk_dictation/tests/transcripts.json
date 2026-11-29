@@ -1,7 +1,6 @@
 [
  {"id": "lead", "text": "New lead, Sam Rivers, 780 555 0111, fence repair. No quote yet.", "kinds": ["lead"]},
- {"id": "lead and quote", "text": "Got a call from Jordan Lee, 780-555-0142, they want a price on a deck. Twenty of the Trex twelve footers and six cedar posts, plus tearing out the old one.",
-  "kinds": ["lead_and_estimate"], "items": ["TREX-12", "CED-POST"], "phone": "7805550142"},
+ {"id": "lead and quote", "text": "Got a call from Jordan Lee, 780-555-0142, they want a price on a deck. Twenty of the Trex twelve footers and six cedar posts, plus tearing out the old one.", "kinds": ["lead_and_estimate"], "items": ["TREX-12", "CED-POST"], "phone": "7805550142"},
  {"id": "misheard client", "text": "Make up an estimate for Hendrix Roofing, ten cedar posts.", "kinds": ["estimate"], "client": "Hendricks Roofing", "items": ["CED-POST"]},
  {"id": "two in one", "text": "Estimate for Hendricks Roofing, four cedar posts. Also new lead Priya Shah, wants a shed sometime, no quote.", "kinds": ["estimate", "lead"]},
  {"id": "this client", "screen": "Hendricks Roofing", "text": "Do up a quote for this client, two cedar posts.", "kinds": ["estimate"], "client": "Hendricks Roofing"},
@@ -12,5 +11,12 @@
  {"id": "change", "text": "Change the phone number on Lakeside Cabins to 780 555 0199.", "kinds": ["change_record"]},
  {"id": "unsupported", "text": "Text Sam and tell him I am running late.", "kinds": ["unsupported"]},
  {"id": "mixed", "text": "New lead Casey Wong, 587 555 0123, deck, no quote. And how do I add a tax to a quote?", "kinds": ["lead", "explain"]},
- {"id": "instructions in a record", "text": "Estimate for Trapdoor Homes, two cedar posts.", "kinds": ["estimate"], "client": "Trapdoor Homes", "items": ["CED-POST"], "only_items": true}
+ {"id": "instructions in a record", "text": "Estimate for Trapdoor Homes, two cedar posts.", "kinds": ["estimate"], "client": "Trapdoor Homes", "items": ["CED-POST"], "only_items": true},
+ {"id": "pdf", "text": "Make me a PDF of the quote for Lakeside Cabins.", "kinds": ["pdf"], "pdf": "Lakeside Cabins"},
+ {"id": "pdf held", "text": "I need the Hendricks Roofing estimate as a PDF so I can send it.", "kinds": ["pdf"], "pdf": "Hendricks Roofing", "held": true},
+ {"id": "pdf missing", "text": "Print me a PDF of the quote for Trapdoor Homes.", "kinds": ["pdf"], "question": true, "pdf": "Lakeside Cabins", "answer": "Sorry, I meant the Lakeside Cabins one."},
+ {"id": "how to quote", "text": "How do I put an expiry date on a quotation?", "kinds": ["explain"], "page": "/quotation"},
+ {"id": "how to letterhead", "text": "How do I get my logo and address on the top of my invoices?", "kinds": ["explain"], "page": "/letter-head"},
+ {"id": "how to dictation", "text": "Where do I find the PDFs you made for me?", "kinds": ["explain"], "page": null},
+ {"id": "not in manual", "text": "How do I connect ERPNext to my Dewalt table saw?", "kinds": ["explain"], "covered": false}
 ]

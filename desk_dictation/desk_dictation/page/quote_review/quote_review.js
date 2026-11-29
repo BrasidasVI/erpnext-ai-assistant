@@ -379,7 +379,8 @@ class QuoteReview {
 		if (draft.kept) frappe.show_alert({ message: __("Kept {0} value(s) you changed since", [draft.kept]), indicator: "orange" });
 	}
 
-	async confirm(create_anyway = false) {
+	async confirm(choices = {}) {
+		this.choices = choices;
 		if (this.confirming) return;
 		this.confirming = true;
 		try {
@@ -389,7 +390,7 @@ class QuoteReview {
 				method: "desk_dictation.quotes.confirm.confirm",
 				type: "POST",
 				freeze: true,
-				args: { name: this.name, revision: this.draft.revision, create_anyway, reviewed: JSON.stringify(reviewed) },
+				args: { name: this.name, revision: this.draft.revision, ...choices, reviewed: JSON.stringify(reviewed) },
 			});
 			this.after_confirm(message);
 		} catch {
@@ -409,6 +410,8 @@ class QuoteReview {
 				c.line, format_currency(c.was, this.draft.currency), format_currency(c.now, this.draft.currency),
 			]));
 			frappe.msgprint({ title: __("Prices changed"), message: list(rows) + __("Check them, then confirm again."), indicator: "orange" });
+		} else if (result.status === "unpriced") {
+			window.__dd_files.ask_unpriced(result.lines, __("Create anyway")).then((go) => go && this.confirm({ ...this.choices, unpriced_ok: true }));
 		} else if (result.status === "possible_client") {
 			this.ask_client(result.matches);
 		} else {
@@ -425,7 +428,7 @@ class QuoteReview {
 			primary_action_label: __("No, create a new lead"),
 			primary_action: () => {
 				dialog.hide();
-				this.confirm(true);
+				this.confirm({ ...this.choices, create_anyway: true });
 			},
 		});
 		for (const match of matches) {

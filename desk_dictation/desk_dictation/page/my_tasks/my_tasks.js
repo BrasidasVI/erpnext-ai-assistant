@@ -41,7 +41,7 @@ class MyTasks {
 		this.timer = setTimeout(() => this.load(), working ? 3000 : 20000);
 	}
 
-	show({ tasks, drafts, rooms, partly, done }) {
+	show({ held, tasks, drafts, rooms, partly, done }) {
 		this.body.empty();
 		const of = (...statuses) => tasks.filter((t) => statuses.includes(t.status));
 		this.section(__("Questions for you"), of("Needs Input"), (t) => ({
@@ -50,6 +50,15 @@ class MyTasks {
 			actions: [
 				{ label: __("Answer"), variant: "solid", onclick: () => window.desk_dictation?.answer(t) },
 				this.dismiss(t),
+			],
+		}));
+		const on_hold = held.flatMap((t) => t.files.filter((f) => f.held).map((f) => ({ task: t, file: f })));
+		this.section(__("PDFs waiting for a price"), on_hold, ({ task, file }) => ({
+			title: `${file.title} (${file.name})`,
+			detail: file.held.join("; "),
+			actions: [
+				...window.__dd_files.file_actions(task, file, (what) => what === "made" && this.load()),
+				...(task.status === "Done" ? [this.dismiss(task)] : []),
 			],
 		}));
 		this.section(__("Rooms to review"), rooms, (r) => ({
@@ -71,15 +80,28 @@ class MyTasks {
 			detail: t.error,
 			actions: [{ label: __("Try again"), onclick: () => this.act("retry", t) }, this.dismiss(t)],
 		}));
-		this.section(__("Not available yet"), [...of("Not Available"), ...partly], (t) => ({
+		const mixed = partly.filter((t) => t.items.every((i) => i.available));
+		this.section(__("Done, with a draft to review"), mixed, (t) => ({ ...this.finished(t), title: t.summary }));
+		this.section(__("Not available yet"), [...of("Not Available"), ...partly.filter((t) => !mixed.includes(t))], (t) => ({
 			title: t.status === "Not Available" && t.items.length < 2 ? t.summary : __("{0} requests in one dictation", [t.items.length]),
 			items: t.status === "Not Available" && t.items.length < 2 ? [] : t.items,
-			actions: t.status === "Not Available" ? [this.dismiss(t)] : [],
+			bodies: this.finished(t).bodies,
+			actions: [...this.finished(t).actions, ...(t.status === "Not Available" ? [this.dismiss(t)] : [])],
 		}));
-		this.section(__("Recently done"), done, (t) => ({ title: t.summary, detail: frappe.datetime.str_to_user(t.creation) }));
+		this.section(__("Recently done"), done, (t) => this.finished(t));
 		if (!this.body.children().length) {
 			$('<div class="my-tasks__empty"></div>').text(__("Nothing is waiting for you")).appendTo(this.body);
 		}
+	}
+
+	finished(task) {
+		const made = task.files.filter((f) => !f.held);
+		return {
+			title: task.summary,
+			detail: [...made.map((f) => f.file_name), frappe.datetime.str_to_user(task.creation)].join(" · "),
+			bodies: task.answers.map(window.__dd_files.answer_body),
+			actions: made.flatMap((f) => window.__dd_files.file_actions(task, f)),
+		};
 	}
 
 	section(heading, rows, describe) {
@@ -87,7 +109,7 @@ class MyTasks {
 		const section = $('<div class="my-tasks__section"></div>').appendTo(this.body);
 		$('<div class="my-tasks__heading"></div>').text(heading).appendTo(section);
 		for (const row of rows) {
-			const { title, detail, items = [], actions = [] } = describe(row);
+			const { title, detail, items = [], bodies = [], actions = [] } = describe(row);
 			const card = $(`<div class="frappe-card my-tasks__row"><div class="my-tasks__body">
 				<div class="my-tasks__title"></div></div><div class="my-tasks__actions"></div></div>`).appendTo(section);
 			card.find(".my-tasks__title").text(title || "");
@@ -97,9 +119,10 @@ class MyTasks {
 				const line = $('<div class="my-tasks__item"><span></span></div>').appendTo(body);
 				line.find("span").text(item.summary);
 				line.prepend(frappe.ui.badge.html(
-					item.available ? { label: __("Draft made"), theme: "green" } : { label: __("Not available"), theme: "gray" }
+					item.available ? { label: { pdf: __("PDF"), explain: __("Answered") }[item.kind] || __("Draft made"), theme: "green" } : { label: __("Not available"), theme: "gray" }
 				));
 			}
+			body.append(bodies);
 			for (const action of actions) frappe.ui.button(action).appendTo(card.find(".my-tasks__actions"));
 		}
 	}

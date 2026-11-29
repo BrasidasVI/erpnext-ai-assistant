@@ -164,7 +164,10 @@ Match Frappe v16's current look, so the app blends in:
 - Codex may read anything the dictating user can read, without prompts.
 - Never readable: passwords, API tokens, `site_config.json`, encryption keys.
 - Access goes through a gateway in the app, which reuses Frappe's MCP read tools: record type search,
-  schema, list, count and get, plus `get_screen_context`. No write or method tool exists in it.
+  schema, list, count and get, plus `get_screen_context`, the manual and
+  `make_pdf`. No other write or method tool exists in it.
+- `make_pdf` is the one exception to read-only: it attaches a private PDF to an existing record that the user
+  can read, print and change. At most 5 per dictation, only for new dictations, never a change to a field.
 - Each task gets a random grant that lasts 6 minutes and ends with the task. Calls run as the person
   who dictated, in a read-only database transaction. No user API key is stored.
 - The runner can reach ERPNext only with its own token and the grant. On the laptop, its container's
@@ -244,6 +247,11 @@ from measurements.
 3. Create the records through normal ERPNext validation, all or nothing.
 4. Ignore repeat taps.
 5. Add the company's default sales tax, as ERPNext's own form does in the browser.
+
+6. List lines without a price; **Create anyway** goes past it. The server checks again on submit, and before
+   a PDF is made from a draft. Only the listed lines are let through, for 5 minutes. ERPNext's own print
+   button is not blocked.
+7. Text that fits in a line's name is not repeated in its description. Valid-until follows ERPNext's default (one month if unset).
 
 The Quotation stays a draft. He submits and sends it through the normal screens.
 
@@ -480,16 +488,17 @@ Pass when:
 ### Phase 8: explanations
 
 Sources, in order:
-1. **ERPNext's own manual** (docs.frappe.io): an index at `/erpnext/llms.txt` with 758 pages, each as Markdown by
-   adding `.md`. The Frappe Framework has its own index. Keep a dated copy on his server, refreshed on version
-   bumps, with two gateway tools: search the manual and read a page. The AI then needs no internet access.
+1. **ERPNext's own manual**: the text of all 758 pages is in `desk_dictation/manual/erpnext`, with its download
+   date. `dev/update-manual.py` refreshes it on version bumps. Frappe's policy of 2026-06-28 licenses its
+   documentation as CC BY-SA; pictures are not included in that, so they are left out. The gateway tools
+   `search_manual` and `read_manual` mean the AI needs no internet access.
 2. **The installed site** (record fields and labels, through the existing tools). The manual has one current
-   edition, not one per version, so menus and field names are checked against what is installed.
-3. **This app's own help**: one page, because the manual does not cover it.
-4. **Source code** only when those do not answer.
+   edition, not one per version, so field names are checked against what is installed.
+3. **This app's own help**: `desk_dictation/manual/desk-dictation.md`. Update it with the app.
+4. **Source code** only when those do not answer. Not built.
 
-Every answer links to the page it came from, and says so when the manual does not cover the question. The
-license of the manual's text was not found: do not put copies in this repo.
+Every answer links to the page it came from, and says so when the manual does not cover the question. Built;
+the offers to start a task are not.
 
 Build: "how do I" answers about the software and code.
 
@@ -498,6 +507,12 @@ Pass when:
 - [ ] The offer appears first and last when the task is supported, and not otherwise.
 - [ ] The offer is omitted when usage is reported as exhausted.
 - [ ] Accepting an offer starts that task. Asking a question alone changes nothing.
+
+### Phase 8b: PDFs
+
+Built: dictate "make a PDF of the quote for ...". The PDF is attached to the record. **Open PDF** and **Go to
+Quotation** are in the dictation box and in My Tasks. Frappe needs `chromium_path` set to the browser already in
+the image (`dev/compose.yaml`; do the same on his server).
 
 ### Phase 9: actions on existing records
 

@@ -6,14 +6,14 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, flt, nowdate
+from frappe.utils import add_days, add_months, cint, escape_html, flt, nowdate, strip_html
 
 from desk_dictation.quotes import draft as drafts
 from desk_dictation.quotes.prices import list_price
 
 
 @frappe.whitelist(methods=["POST"])
-def confirm(name: str, revision: int, create_anyway: bool = False, reviewed: str = "{}"):
+def confirm(name: str, revision: int, create_anyway: bool = False, unpriced_ok: bool = False, reviewed: str = "{}"):
 	# The row lock makes a second tap wait, then return what the first one made.
 	doc = drafts.load(name, for_update=True, open_only=False)
 	if doc.status == "Confirmed":
@@ -40,6 +40,8 @@ def confirm(name: str, revision: int, create_anyway: bool = False, reviewed: str
 					changed.append({"line": number, "was": seen.get(line["id"]), "now": line["rate"]})
 		if changed:
 			return {"status": "price_changed", "changes": changed, "draft": drafts.view(doc)}
+		if not unpriced_ok and (unpriced := _unpriced(lines)):
+			return {"status": "unpriced", "lines": unpriced}
 
 	# Normal ERPNext permissions and validation. Any error undoes the whole request.
 	if doc.outcome != "Estimate for existing client":
@@ -78,6 +80,14 @@ def _problems(doc, lines) -> list[str]:
 			if not line["item"] and not line["uom"]:
 				out.append(_("Line {0} needs a unit").format(number))
 	return out
+
+
+def _unpriced(lines) -> list[str]:
+	return [
+		_("Line {0}: {1}").format(number, line["description"] or line["item"])
+		for number, line in enumerate(lines, 1)
+		if not flt(line["rate"])
+	]
 
 
 def possible_clients(doc) -> list[dict]:
@@ -131,6 +141,24 @@ def _add_taxes(quotation):
 	quotation.append_taxes_from_master()
 
 
+def _valid_till():
+	"""ERPNext's own form adds this in the browser too."""
+	days = cint(frappe.db.get_single_value("CRM Settings", "default_valid_till"))
+	return add_days(nowdate(), days) if days > 0 else add_months(nowdate(), 1)
+
+
+def split_name(text: str) -> tuple[str, str]:
+	"""A line's name, and what does not fit in it. Nothing is said twice."""
+	if len(text) <= 140:
+		return text, ""
+	start = text[:141]
+	cut = max(start.rfind(end) for end in (". ", "; ", ": ", "\n"))
+	cut = cut + 1 if cut >= 20 else start.rfind(" ")
+	if cut <= 0:
+		cut = 140
+	return text[:cut].strip(), text[cut:].strip()
+
+
 def _make_quotation(doc, lines) -> str:
 	existing = doc.outcome == "Estimate for existing client"
 	quotation = frappe.new_doc("Quotation")
@@ -141,6 +169,7 @@ def _make_quotation(doc, lines) -> str:
 			"company": drafts.default_company(),
 			"order_type": "Sales",
 			"transaction_date": nowdate(),
+			"valid_till": _valid_till(),
 		}
 	)
 	frappe.has_permission(quotation.quotation_to, "read", doc=quotation.party_name, throw=True)
@@ -149,7 +178,9 @@ def _make_quotation(doc, lines) -> str:
 		if line["item"]:
 			row["item_code"] = line["item"]
 		else:
-			row.update({"item_name": line["description"][:140], "conversion_factor": 1})
+			row["conversion_factor"] = 1
+			row["item_name"], rest = split_name(line["description"])
+			line = {**line, "description": rest}
 		if line["description"]:
 			row["description"] = escape_html(line["description"])
 		quotation.append("items", row)
@@ -159,6 +190,9 @@ def _make_quotation(doc, lines) -> str:
 		row.rate = flt(line["rate"])
 		if not row.price_list_rate or line["manual_rate"]:
 			row.price_list_rate = row.rate
+		# The name and the description print one under the other.
+		if strip_html(row.description or "").strip().casefold() == (row.item_name or "").strip().casefold():
+			row.description = None
 		row.discount_percentage = row.discount_amount = row.margin_rate_or_amount = 0
 	quotation.ignore_pricing_rule = 1
 	_add_taxes(quotation)

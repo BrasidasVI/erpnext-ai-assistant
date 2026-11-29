@@ -10,14 +10,17 @@ import frappe
 import jsonschema
 from frappe.utils import now_datetime
 
+from desk_dictation.agent import manual
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
+from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import room as rooms
 from desk_dictation.rooms import rules
 
 LEASE_MINUTES = 6
 MAX_ATTEMPTS = 2
 HERE = Path(__file__).parent
-NOT_AVAILABLE = {"unsupported", "change_record", "explain"}
+NOT_AVAILABLE = {"unsupported", "change_record"}
+DRAFTS = {"lead", "lead_and_estimate", "estimate"}
 
 FILES = {
 	"Intake": ("prompt.md", "schema.json"),
@@ -133,23 +136,45 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		return {"status": "Done"}
 	_check_records(data, row.owner)
 	kinds = {t["kind"] for t in data["tasks"]}
+	files = json.loads(frappe.db.get_value("Dictation Task", task, "files") or "[]")
+	answers = _answers(data)
+	error = None
 	if data["question"]:
 		status = "Needs Input"
-	elif not kinds or kinds <= NOT_AVAILABLE:
+	elif kinds & DRAFTS:
+		status = "Needs Review"
+	elif "pdf" in kinds and not files:
+		status, error = "Failed", "The PDF was not made."
+	elif (not kinds and not files) or kinds & NOT_AVAILABLE or ("explain" in kinds and not answers):
 		status = "Not Available"
 	else:
-		status = "Needs Review"
+		status = "Done"
 	_update(
 		task,
 		status=status,
 		question=data["question"],
+		error=error,
+		answers=json.dumps(answers) if answers else None,
 		summary="; ".join(t["summary"] for t in data["tasks"])[:500],
 		result=json.dumps(data, indent=1),
 		grant_hash=None,
 	)
 	if status == "Needs Review":
 		make_drafts(task, row.dictation, row.owner, data["tasks"])
+	elif status == "Done":
+		clear_finished()
 	return {"status": status}
+
+
+def _answers(data: dict) -> list[dict]:
+	"""Answers with the manual pages they came from. Pages that do not exist are dropped."""
+	out = []
+	for entry in data["tasks"]:
+		if entry["kind"] == "explain" and (entry["answer"] or {}).get("text"):
+			pages = [p for p in map(manual.source, entry["answer"]["pages"]) if p]
+			text = entry["answer"]["text"][:6000]
+			out.append({"question": entry["summary"], "text": text, "pages": pages, "covered": bool(pages) and entry["answer"]["covered"]})
+	return out
 
 
 def _complete_room(task, row, data):

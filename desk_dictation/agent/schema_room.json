@@ -27,7 +27,10 @@
         "record",
         "phone",
         "email",
-        "address"
+        "address",
+        "city",
+        "state",
+        "pincode"
       ],
       "properties": {
         "spoken_name": {
@@ -73,7 +76,28 @@
           "type": [
             "string",
             "null"
+          ],
+          "description": "Street address only"
+        },
+        "city": {
+          "type": [
+            "string",
+            "null"
           ]
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Province or state"
+        },
+        "pincode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Postal code"
         }
       }
     },

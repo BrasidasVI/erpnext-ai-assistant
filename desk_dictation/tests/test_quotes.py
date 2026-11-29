@@ -16,7 +16,7 @@ OTHER = "dd-quote-other@example.com"
 
 
 def entry(kind="lead_and_estimate", name="Jordan Lee", lines=None, **client):
-	base = {"spoken_name": name, "match": "none", "doctype": None, "record": None, "phone": None, "email": None, "address": None}
+	base = {"spoken_name": name, "match": "none", "doctype": None, "record": None, "phone": None, "email": None, "address": None, "city": None, "state": None, "pincode": None}
 	return {
 		"kind": kind, "summary": f"Quote for {name}", "client": {**base, **client}, "notes": None, "missing": ["email"],
 		"lines": lines if lines is not None else [
@@ -142,6 +142,46 @@ class TestQuotes(IntegrationTestCase):
 		[name] = self.make()
 		quotation = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
 		self.assertEqual(quotation.valid_till, getdate(add_months(quotation.transaction_date, 1)))
+
+	def test_dictated_address_becomes_an_address(self):
+		where = {"address": "12 Elm St\nUnit 4", "city": "Edmonton", "state": "Alberta", "pincode": "T5J 0N3"}
+		[name] = self.make(entry(**where))
+		result = self.confirm(name)
+		quotation = frappe.get_doc("Quotation", result["quotation"])
+		address = frappe.get_doc("Address", quotation.customer_address)
+		self.assertEqual((address.address_line1, address.address_line2, address.city, address.pincode, address.address_type),
+			("12 Elm St", "Unit 4", "Edmonton", "T5J 0N3", "Billing"))
+		self.assertTrue(address.has_link("Lead", result["lead"]) and address.country)
+		self.assertIn("12 Elm St", quotation.address_display)
+		comments = {"reference_doctype": "Quotation", "reference_name": quotation.name, "comment_type": "Comment"}
+		self.assertFalse(frappe.db.exists("Comment", {**comments, "content": ("like", "%Elm%")}))
+
+		def count():
+			return frappe.db.count("Dynamic Link", {"parenttype": "Address", "link_doctype": "Lead", "link_name": result["lead"]})
+
+		existing = {"doctype": "Lead", "record": result["lead"], "match": "certain"}
+		# Said again for the same client: reused, however it is punctuated.
+		[name] = self.make(entry("estimate", **existing, address="12 Elm St., unit 4", city="edmonton"))
+		self.assertEqual(frappe.db.get_value("Quotation", self.confirm(name)["quotation"], "customer_address"), address.name)
+		self.assertEqual(count(), 1)
+		# Another place: the billing address stays.
+		[name] = self.make(entry("estimate", **existing, address="9 Lake Rd", city="Canmore"))
+		other = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
+		self.assertEqual(other.customer_address, address.name)
+		self.assertIn("9 Lake Rd", other.shipping_address)
+		self.assertEqual(count(), 2)
+
+	def test_address_without_a_city_is_kept_as_a_comment(self):
+		[name] = self.make(entry("lead", lines=[], address="12 Elm St"))
+		before = frappe.db.count("Address")
+		lead = self.confirm(name)["lead"]
+		self.assertEqual(frappe.db.count("Address"), before)
+		self.assertTrue(frappe.db.exists("Comment", {"reference_name": lead, "content": ("like", "%12 Elm St%")}))
+
+	def test_lead_only_with_an_address(self):
+		[name] = self.make(entry("lead", lines=[], address="1 Oak Ave", city="Calgary"))
+		lead = self.confirm(name)["lead"]
+		self.assertEqual(frappe.db.count("Dynamic Link", {"parenttype": "Address", "link_doctype": "Lead", "link_name": lead}), 1)
 
 	def test_lead_only(self):
 		[name] = self.make(entry("lead", lines=[]))

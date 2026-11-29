@@ -20,7 +20,7 @@
           "field": {
             "type": ["string", "null"],
             "enum": [
-              "contact_name", "phone", "email", "address", "notes",
+              "contact_name", "phone", "email", "address", "city", "state", "pincode", "notes",
               "description", "qty", "uom", "item", "rate", null
             ]
           },

@@ -272,7 +272,7 @@ def _new_quote(doc):
 			"party_type": party_type, "party": party, "party_confirmed": int(bool(party) and certain), "lines": "[]",
 		}
 	)
-	for field in ("phone", "email", "address"):
+	for field in ("phone", "email", "address", "city", "state", "pincode"):
 		quote.set(field, (client.get(field) or "")[: drafts.CONTACT[field]])
 	return quote.insert(ignore_permissions=True)
 

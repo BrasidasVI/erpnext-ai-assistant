@@ -14,6 +14,9 @@
   "phone",
   "email",
   "address",
+  "city",
+  "state",
+  "pincode",
   "notes",
   "party_type",
   "party",
@@ -89,6 +92,24 @@
    "read_only": 1
   },
   {
+   "fieldname": "city",
+   "fieldtype": "Data",
+   "label": "City",
+   "read_only": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Data",
+   "label": "Province",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pincode",
+   "fieldtype": "Data",
+   "label": "Postal Code",
+   "read_only": 1
+  },
+  {
    "fieldname": "notes",
    "fieldtype": "Small Text",
    "label": "Notes",
@@ -156,7 +177,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-28 20:00:00.000000",
+ "modified": "2026-11-29 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Quote Draft",

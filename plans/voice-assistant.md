@@ -252,6 +252,9 @@ from measurements.
    a PDF is made from a draft. Only the listed lines are let through, for 5 minutes. ERPNext's own print
    button is not blocked.
 7. Text that fits in a line's name is not repeated in its description. Valid-until follows ERPNext's default (one month if unset).
+8. A dictated address with a city becomes an ERPNext Address of the lead or client, reusing one they have. For a
+   client who already has another address, it goes in as the shipping address (where the work is). Without a city
+   it is kept as a comment.
 
 The Quotation stays a draft. He submits and sends it through the normal screens.
 
@@ -514,6 +517,19 @@ Built: dictate "make a PDF of the quote for ...". The PDF is attached to the rec
 Quotation** are in the dictation box and in My Tasks. Frappe needs `chromium_path` set to the browser already in
 the image (`dev/compose.yaml`; do the same on his server).
 
+### Formal proposals (deferred until the next meeting)
+
+A proposal is a separate document from a quotation or estimate, with its own layout. The quotation layout waits for
+his answers too. ERPNext has no proposal record: its manual treats a shared Quotation as the proposal, and Contract
+(with templates) is the nearest other record. To settle: what it contains, whether it is made from a quotation and
+must match its prices, revisions, signature, photos.
+
+### Photos (proposed)
+
+Use ERPNext's own uploader and files, not new upload code. Tested from this app on 2026-11-29: photos only, several
+at once, private, full size, with no record open; and returned to the page without uploading while offline.
+Added here: attach on Confirm, captions and rooms, links to later records, resize for print.
+
 ### Phase 9: actions on existing records
 
 Build: perform-mode grants, specific actions, the full review flow.
@@ -538,8 +554,7 @@ Then post about it to gauge interest. An upstream PR is not a priority. License:
 
 ### Backlog
 
-Home to-dos, shopping checklist for active jobs, latest estimate and proposal links, proposal
-print format.
+Home to-dos, shopping checklist for active jobs, latest estimate and proposal links.
 
 Paid transcription if the local model is not good enough, e.g. ElevenLabs Scribe v3 (1.95% word errors
 on Artificial Analysis, about $2.50 for 10 hours a month with name hints).

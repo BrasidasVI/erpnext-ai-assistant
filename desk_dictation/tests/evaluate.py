@@ -122,6 +122,13 @@ def check():
 			wrong += [f"pages {urls}"]
 		if "covered" in case and [a["covered"] for a in answers] != [case["covered"]]:
 			wrong += ["covered"]
+		if "address" in case:
+			client = next((t["client"] for t in tasks if t["client"]), {})
+			said = [re.sub(r"\W", "", client.get(f) or "").lower() for f in ("address", "city", "state", "pincode")]
+			want = [re.sub(r"\W", "", part).lower() for part in case["address"]]
+			said[2] = {"ab": "alberta"}.get(said[2], said[2])
+			right = said[0].startswith(want[0]) and said[1:] == want[1:]
+			wrong += [] if right else [f"address {said}"]
 		failed += bool(wrong)
 		print(f"{'FAIL' if wrong else 'ok'}    {case['id']}" + (f": {', '.join(wrong)}; {task.status} {got} {task.error or ''}" if wrong else ""))
 	if json.loads(frappe.db.get_default("dd_evaluate_state")) != _state():

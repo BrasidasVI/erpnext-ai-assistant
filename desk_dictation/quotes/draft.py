@@ -10,7 +10,7 @@ from frappe.utils import cint, flt, strip_html
 from desk_dictation.quotes.prices import add_prices
 from desk_dictation.retention import clear_finished
 
-CONTACT = {"contact_name": 140, "phone": 40, "email": 140, "address": 1000, "notes": 4000}
+CONTACT = {"contact_name": 140, "phone": 40, "email": 140, "address": 480, "city": 140, "state": 140, "pincode": 20, "notes": 4000}
 LINE = ("description", "item", "qty", "uom", "rate")
 OUTCOMES = ("Lead only", "Lead and estimate", "Estimate for existing client")
 MAX_LINES = 100
@@ -49,7 +49,7 @@ def make_drafts(task: str, dictation: str, owner: str, tasks: list[dict]) -> lis
 				),
 			}
 		)
-		for field in ("phone", "email", "address"):
+		for field in ("phone", "email", "address", "city", "state", "pincode"):
 			doc.set(field, (client.get(field) or "")[: CONTACT[field]])
 		doc.notes = (entry["notes"] or "")[: CONTACT["notes"]]
 		doc.owner = owner

@@ -25,6 +25,9 @@ work, PDFs and answers, and anything that did not work. **Try again** repeats a 
 3. To change it by voice, open the dictation box on that page and say the change. **Undo** reverses it.
 4. Tap **Confirm**. Only now are the Lead and the draft Quotation made. The Quotation is not submitted or sent.
 
+An address is saved with the lead or client when it has a street and a city. If the client already has a
+different address, the new one is added as the shipping address. Without a city it is kept as a comment.
+
 **Not priced** lists lines without a price, because the client would see 0.00. Go back and add the price, or
 go ahead anyway. The same check comes up when the Quotation is submitted and when a PDF is made from a draft.
 

@@ -95,7 +95,7 @@ class QuoteReview {
 		const party = this.contact.get_value("party") || null;
 		const values = { outcome: this.contact.get_value("outcome"), lines };
 		if (party !== this.draft.party) Object.assign(values, { party, party_type: this.contact.get_value("party_type") });
-		for (const field of ["contact_name", "phone", "email", "address", "notes"]) {
+		for (const field of ["contact_name", "phone", "email", "address", "city", "state", "pincode", "notes"]) {
 			values[field] = this.contact.get_value(field);
 		}
 		return values;
@@ -154,9 +154,12 @@ class QuoteReview {
 				{ fieldname: "phone", label: __("Phone"), fieldtype: "Data", change },
 				{ fieldname: "email", label: __("Email"), fieldtype: "Data", change },
 				{ fieldtype: "Section Break" },
-				{ fieldname: "address", label: __("Address"), fieldtype: "Small Text", max_height: "96px", change },
-				{ fieldtype: "Column Break" },
+				{ fieldname: "address", label: __("Street Address"), fieldtype: "Small Text", max_height: "60px", change },
 				{ fieldname: "notes", label: __("Notes"), fieldtype: "Small Text", max_height: "96px", change },
+				{ fieldtype: "Column Break" },
+				{ fieldname: "city", label: __("City"), fieldtype: "Data", change },
+				{ fieldname: "state", label: __("Province"), fieldtype: "Data", change },
+				{ fieldname: "pincode", label: __("Postal Code"), fieldtype: "Data", change },
 			],
 		});
 		this.contact.make();
@@ -168,6 +171,9 @@ class QuoteReview {
 			phone: draft.phone,
 			email: draft.email,
 			address: draft.address,
+			city: draft.city,
+			state: draft.state,
+			pincode: draft.pincode,
 			notes: draft.notes,
 		});
 		for (const field of draft.changed) this.contact.get_field(field)?.$wrapper.addClass("quote-review__changed");
@@ -278,6 +284,9 @@ class QuoteReview {
 				draft.open_items.length && __("To verify: {0}", [draft.open_items.join("; ")]),
 			];
 			add({ title: __("Not a firm price yet"), description: why.filter(Boolean).join(". "), theme: "yellow" });
+		}
+		if (draft.address && !draft.city) {
+			add({ title: __("Add the city to save this address"), description: __("Without it, the address is kept as a comment."), theme: "yellow" });
 		}
 		if (draft.missing.length) {
 			add({ title: __("Not in what you said"), description: draft.missing.join(", "), theme: "yellow" });

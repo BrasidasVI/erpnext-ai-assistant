@@ -18,5 +18,7 @@
  {"id": "how to quote", "text": "How do I put an expiry date on a quotation?", "kinds": ["explain"], "page": "/quotation"},
  {"id": "how to letterhead", "text": "How do I get my logo and address on the top of my invoices?", "kinds": ["explain"], "page": "/letter-head"},
  {"id": "how to dictation", "text": "Where do I find the PDFs you made for me?", "kinds": ["explain"], "page": null},
- {"id": "not in manual", "text": "How do I connect ERPNext to my Dewalt table saw?", "kinds": ["explain"], "covered": false}
+ {"id": "not in manual", "text": "How do I connect ERPNext to my Dewalt table saw?", "kinds": ["explain"], "covered": false},
+ {"id": "address", "text": "New lead Robin Shaw, 780 555 0133, at 114 Willow Crescent in Sherwood Park Alberta, T8A 1B2. Quote for twenty Trex twelve footers.", "kinds": ["lead_and_estimate"], "address": ["114 Willow Cres", "Sherwood Park", "Alberta", "T8A1B2"]},
+ {"id": "address without city", "text": "New lead Jamie Fox at 22 Birch Street, no quote.", "kinds": ["lead"], "address": ["22 Birch St", "", "", ""]}
 ]

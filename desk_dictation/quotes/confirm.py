@@ -46,8 +46,9 @@ def confirm(name: str, revision: int, create_anyway: bool = False, unpriced_ok: 
 	# Normal ERPNext permissions and validation. Any error undoes the whole request.
 	if doc.outcome != "Estimate for existing client":
 		doc.lead = _make_lead(doc)
+	address = _make_address(doc)
 	if doc.outcome != "Lead only":
-		doc.quotation = _make_quotation(doc, lines)
+		doc.quotation = _make_quotation(doc, lines, address)
 	doc.status = "Confirmed"
 	drafts.store(doc)
 	drafts.finish_task(doc)
@@ -115,10 +116,69 @@ def possible_clients(doc) -> list[dict]:
 	return found[:10]
 
 
+ADDRESS = ("address", "city", "state", "pincode")
+
+
 def _comment(doc, record):
-	for label, text in ((_("Address as dictated"), doc.address), (_("Notes as dictated"), doc.notes)):
+	# Without a city ERPNext cannot save an address, so it is kept as a comment.
+	address = "" if can_save_address(doc) else ", ".join(filter(None, (doc.get(f) for f in ADDRESS)))
+	for label, text in ((_("Address as dictated"), address), (_("Notes as dictated"), doc.notes)):
 		if text:
 			record.add_comment("Comment", f"{label}: {escape_html(text)}")
+
+
+def can_save_address(doc) -> bool:
+	return bool((doc.address or "").strip() and (doc.city or "").strip() and _country())
+
+
+def _country():
+	company = drafts.default_company()
+	return (company and frappe.get_cached_value("Company", company, "country")) or frappe.db.get_default("country")
+
+
+def _plain(*parts) -> str:
+	return re.sub(r"[^a-z0-9]", "", "".join(p or "" for p in parts).lower())
+
+
+def _make_address(doc):
+	"""The dictated address as an ERPNext Address of the lead or client. One they already have is reused."""
+	if not can_save_address(doc):
+		return None
+	doctype, name = (doc.party_type, doc.party) if doc.outcome == "Estimate for existing client" else ("Lead", doc.lead)
+	frappe.has_permission(doctype, "read", doc=name, throw=True)
+	linked = frappe.get_all(
+		"Dynamic Link", {"parenttype": "Address", "link_doctype": doctype, "link_name": name}, pluck="parent"
+	)
+	existing = frappe.get_list(
+		"Address", {"name": ("in", linked), "disabled": 0}, ["name", "address_type", "address_line1", "address_line2", "city"]
+	) if linked else []
+	for row in existing:
+		if _plain(row.address_line1, row.address_line2, row.city) == _plain(doc.address, doc.city):
+			return row
+	lines = [line.strip() for line in doc.address.split("\n") if line.strip()]
+	first, rest = lines[0], ", ".join(lines[1:])
+	if len(first) > 140:
+		first, rest = first[:140], " ".join(filter(None, (first[140:], rest)))
+	address = frappe.new_doc("Address")
+	address.update(
+		{
+			"address_title": (_client_title(doc) or name)[:100],
+			# A client who has an address keeps it for billing; this one is where the work is.
+			"address_type": "Shipping" if existing else "Billing",
+			"address_line1": first,
+			"address_line2": rest[:140] or None,
+			"city": doc.city.strip(),
+			"state": doc.state or None,
+			"pincode": doc.pincode or None,
+			"country": _country(),
+			"links": [{"link_doctype": doctype, "link_name": name}],
+		}
+	)
+	return address.insert()
+
+
+def _client_title(doc):
+	return doc.contact_name if doc.outcome != "Estimate for existing client" else drafts._party_title(doc)
 
 
 def _make_lead(doc) -> str:
@@ -159,7 +219,7 @@ def split_name(text: str) -> tuple[str, str]:
 	return text[:cut].strip(), text[cut:].strip()
 
 
-def _make_quotation(doc, lines) -> str:
+def _make_quotation(doc, lines, address=None) -> str:
 	existing = doc.outcome == "Estimate for existing client"
 	quotation = frappe.new_doc("Quotation")
 	quotation.update(
@@ -185,6 +245,10 @@ def _make_quotation(doc, lines) -> str:
 			row["description"] = escape_html(line["description"])
 		quotation.append("items", row)
 	quotation.run_method("set_missing_values")
+	if address:
+		field = "shipping_address_name" if address.address_type == "Shipping" else "customer_address"
+		quotation.set(field, address.name)
+		quotation.run_method("set_customer_address")
 	# The rates the user reviewed win over anything filled in.
 	for row, line in zip(quotation.items, lines, strict=True):
 		row.rate = flt(line["rate"])

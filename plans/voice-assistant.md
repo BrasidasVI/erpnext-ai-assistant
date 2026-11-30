@@ -193,7 +193,8 @@ Match Frappe v16's current look, so the app blends in:
 
 One room at a time: fill in or dictate, review, confirm, next room.
 
-- The **Room Checklists** tile on the desktop apps screen opens the same picker as **Build estimate**.
+- The **Room Checklists** tile on the desktop apps screen opens a room-type picker. **Open checklist** takes
+  the user to the editable room form.
 - **Build estimate** grows the box to show a room's topics: tabs for the room type, tabs for its sections,
   and short bullets as reminders. The open tab tells the assistant what kind of room it is.
 - **Open room form** copies the selected template into a private, blank walkthrough without queuing AI. The

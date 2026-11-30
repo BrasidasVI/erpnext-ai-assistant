@@ -16,7 +16,8 @@ function make_desktop() {
 
 function load(desktop) {
 	let listener;
-	let opened = 0;
+	let dialog;
+	const opened = [];
 	const document = {
 		createElement(tag) {
 			const label = {};
@@ -31,13 +32,27 @@ function load(desktop) {
 		document,
 		$: () => ({ on: (_name, handler) => { listener = handler; } }),
 		__: (text) => text,
-		frappe: { pages: { desktop: { desktop_page: desktop } }, utils: { icon: () => "<svg></svg>" } },
-		window: { desk_dictation: { estimate: () => { opened += 1; } } },
+		frappe: {
+			pages: { desktop: { desktop_page: desktop } },
+			utils: { icon: () => "<svg></svg>" },
+			call: async () => ({ message: { templates: [{ name: "sample-kitchen", title: "Sample Kitchen" }] } }),
+			ui: { Dialog: class {
+				constructor(options) {
+					this.options = options;
+					this.$wrapper = { one: (_event, handler) => { this.shown = handler; } };
+				}
+				show() { dialog = this; this.shown(); }
+				hide() { this.closed = true; }
+				disable_primary_action() {}
+				enable_primary_action() {}
+			} },
+		},
+		window: { desk_dictation: { open_room_form: async (template) => opened.push(template) } },
 	});
-	return { render: (desktop) => listener(null, { desktop }), opened: () => opened };
+	return { render: (desktop) => listener(null, { desktop }), dialog: () => dialog, opened };
 }
 
-test("one keyboard-accessible shortcut opens the room picker after every desktop render", () => {
+test("the desktop shortcut opens a picker that goes directly to the selected room form", async () => {
 	const desktop = make_desktop();
 	const shortcut = load(desktop);
 	shortcut.render(desktop);
@@ -45,8 +60,14 @@ test("one keyboard-accessible shortcut opens the room picker after every desktop
 	const [tile] = desktop.tiles;
 	assert.equal(tile.tag, "button");
 	assert.equal(tile.label.textContent, "Room Checklists");
-	tile.click();
-	assert.equal(shortcut.opened(), 1);
+	await tile.click();
+	assert.deepEqual(shortcut.opened, []);
+	const picker = shortcut.dialog();
+	const template = picker.options.fields[0].options[1];
+	assert.equal(template.label, "Sample Kitchen");
+	await picker.options.primary_action({ template: template.value });
+	assert.deepEqual(shortcut.opened, ["sample-kitchen"]);
+	assert.equal(picker.closed, true);
 
 	const rebuilt = make_desktop();
 	shortcut.render(rebuilt);

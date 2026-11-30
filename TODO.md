@@ -5,7 +5,7 @@ Design and decisions are in [plans/voice-assistant.md](plans/voice-assistant.md)
 ## Build next
 
 - [x] **Manual room walkthroughs.** Open a blank room form from Build estimate and use typing, dropdowns or dictation.
-- [x] **Desktop room shortcut.** Open the room picker from the Room Checklists tile.
+- [x] **Desktop room shortcut.** Choose a template and open the editable checklist directly from the desktop.
 
 - [ ] **Install ERPNext with AI Assistant as a PWA.** Add a web app manifest through the custom Frappe app so the
       tablet browser can install it. Verify that the home-screen icon opens Desk in a standalone window and that

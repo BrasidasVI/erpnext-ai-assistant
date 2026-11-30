@@ -18,6 +18,9 @@ Say who and what: "Quote for Jordan Lee, twenty deck boards". If a record is ope
 Tap the model name at the bottom of the AI Assistant box. A stronger model or higher effort is slower and uses more of the
 plan. It applies to what you send next. My Tasks shows the model used under **Recently done**. "AI worker is not running"
 means requests wait until it is started.
+With Codex, the picker shows the models offered by the signed-in runner and the efforts supported by the selected model.
+If your saved effort is unavailable for that model, the picker uses the model's default effort.
+On the local Ubuntu server, the ERPNext containers start again after a reboot if they were running before shutdown.
 
 ## My Tasks
 

@@ -72,6 +72,32 @@ class TestModels(IntegrationTestCase):
 			models.heard_from(bad)
 		self.assertEqual(len(models.options()["models"]), 2)
 
+	def test_codex_effort_follows_the_selected_model(self):
+		models.heard_from(json.dumps({
+			"provider": "codex", "model": "fast", "effort": "low",
+			"models": [
+				{"id": "fast", "label": "Fast", "effort": "medium", "efforts": [
+					{"id": "low", "label": "Low"}, {"id": "medium", "label": "Medium"},
+				]},
+				{"id": "deep", "label": "Deep", "effort": "high", "efforts": [
+					{"id": "high", "label": "High"}, {"id": "ultra", "label": "Ultra"},
+				]},
+			],
+		}))
+		models.choose("effort", "low")
+		options = models.choose("model", "deep")
+		self.assertEqual((options["model"], options["effort"]), ("deep", "high"))
+		self.assertEqual([option["id"] for option in options["efforts"]], ["high", "ultra"])
+		self.assertRaises(frappe.ValidationError, models.choose, "effort", "low")
+		models.choose("effort", "ultra")
+		job = self.claimed(USER)
+		self.assertEqual((job["model"], job["effort"]), ("deep", "ultra"))
+		job = self.claimed(OTHER)
+		self.assertEqual((job["model"], job["effort"]), ("fast", "low"))
+		frappe.set_user(USER)
+		options = models.choose("model", "fast")
+		self.assertEqual(options["effort"], "low")
+
 	def test_online(self):
 		self.assertTrue(models.options()["online"])
 		offer = models._offer()

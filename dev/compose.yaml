@@ -44,21 +44,26 @@ services:
 
   backend:
     <<: [*app, *after-config]
+    restart: unless-stopped
 
   websocket:
     <<: [*app, *after-config]
+    restart: unless-stopped
     command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
 
   worker:
     <<: [*app, *after-config]
+    restart: unless-stopped
     command: ["bench", "worker", "--queue", "long,default,short"]
 
   scheduler:
     <<: [*app, *after-config]
+    restart: unless-stopped
     command: ["bench", "schedule"]
 
   frontend:
     <<: *app
+    restart: unless-stopped
     command: ["nginx-entrypoint.sh"]
     environment:
       BACKEND: backend:8000
@@ -73,6 +78,7 @@ services:
 
   stt:
     image: desk-dictation-stt
+    restart: unless-stopped
     build: ../stt
     environment:
       STT_MODEL: ${STT_MODEL:-whisper-large-v3}
@@ -83,6 +89,7 @@ services:
 
   db:
     image: mariadb:11.8
+    restart: unless-stopped
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
@@ -101,9 +108,11 @@ services:
 
   redis-cache:
     image: redis:6.2-alpine
+    restart: unless-stopped
 
   redis-queue:
     image: redis:6.2-alpine
+    restart: unless-stopped
 
 volumes:
   db-data:

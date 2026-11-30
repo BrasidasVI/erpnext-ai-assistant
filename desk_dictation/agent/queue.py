@@ -75,12 +75,11 @@ def _require_runner():
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def claim(offer: str | None = None, prices: int = 0):
 	_require_runner()
-	if offer:
-		models.heard_from(offer)
-	return _claim(bool(cint(prices)))
+	advertisement = models.heard_from(offer) if offer else None
+	return _claim(bool(cint(prices)), advertisement)
 
 
-def _claim(prices=False):
+def _claim(prices=False, offer=None):
 	from desk_dictation.agent.gateway import hash_grant
 
 	now = now_datetime()
@@ -118,7 +117,7 @@ def _claim(prices=False):
 		# Its grant opens one tool, the product search: text from the web never meets a tool that reads ERPNext.
 		job.update(text=json.dumps(research.for_ai(row.input)), conversation=[], prompt=(HERE / FILES[kind][0]).read_text(), web=True)
 	job["kind"] = kind
-	job.update(models.choice(row.owner))
+	job.update(models.choice(row.owner, offer))
 	job["photos"] = len(photos.for_task(row))
 	job["files"] = [f.file_name for f in documents.for_task(row)]
 	if kind == "Receipt":

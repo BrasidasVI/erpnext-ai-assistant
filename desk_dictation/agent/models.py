@@ -11,19 +11,28 @@ OFFER = "desk_dictation:runner"
 ONLINE_SECONDS = 330
 
 
+def _option(option: dict) -> dict:
+	return {"id": str(option["id"]), "label": str(option["label"])[:80], "note": str(option.get("note") or "")[:80]}
+
+
 def heard_from(offer):
 	"""Called with each claim. The runner is trusted, but what it sends is still cut to size."""
 	try:
 		offer = json.loads(offer or "{}")
 		clean = {"provider": str(offer["provider"])[:40], "at": str(now_datetime())}
-		for field in ("models", "efforts"):
-			clean[field] = [{"id": str(o["id"])[:80], "label": str(o["label"])[:80], "note": str(o.get("note") or "")[:80]}
-				for o in offer[field][:20]]
+		clean["models"] = []
+		for option in offer["models"]:
+			model = _option(option)
+			if "efforts" in option:
+				model.update(efforts=[_option(e) for e in option["efforts"]], effort=str(option.get("effort") or ""))
+			clean["models"].append(model)
+		clean["efforts"] = [_option(e) for e in offer.get("efforts", [])]
 		for field in ("model", "effort"):
-			clean[field] = str(offer.get(field) or "")[:80]
+			clean[field] = str(offer.get(field) or "")
 	except (ValueError, KeyError, TypeError, AttributeError):
 		return
 	frappe.cache.set_value(OFFER, clean)
+	return clean
 
 
 def _offer() -> dict:
@@ -34,14 +43,24 @@ def _key(field: str, provider: str) -> str:
 	return f"dd_{field}_{provider}"
 
 
-def choice(user: str) -> dict:
+def _efforts(offer: dict, model: str) -> list:
+	selected = next((o for o in offer.get("models", []) if o["id"] == model), {})
+	return selected.get("efforts", offer.get("efforts", []))
+
+
+def choice(user: str, offer: dict | None = None) -> dict:
 	"""The user's model and effort, if still offered. Otherwise the runner's own default."""
-	offer = _offer()
-	out = {}
-	for field, options in (("model", "models"), ("effort", "efforts")):
-		wanted = offer and frappe.defaults.get_user_default(_key(field, offer["provider"]), user)
-		out[field] = wanted if any(o["id"] == wanted for o in offer.get(options, [])) else offer.get(field, "")
-	return out
+	offer = _offer() if offer is None else offer
+	if not offer:
+		return {"model": "", "effort": ""}
+	wanted_model = frappe.defaults.get_user_default(_key("model", offer["provider"]), user)
+	selected = next((o for o in offer["models"] if o["id"] == wanted_model), None)
+	model = selected["id"] if selected else offer["model"]
+	efforts = _efforts(offer, model)
+	wanted_effort = frappe.defaults.get_user_default(_key("effort", offer["provider"]), user)
+	default = offer["effort"] if model == offer["model"] else selected.get("effort", offer["effort"])
+	effort = next((e["id"] for e in efforts if e["id"] == wanted_effort), default)
+	return {"model": model, "effort": effort}
 
 
 @frappe.whitelist()
@@ -49,11 +68,15 @@ def options():
 	from desk_dictation.api import _require_desk_user
 
 	_require_desk_user()
-	offer = _offer()
+	return _options(_offer())
+
+
+def _options(offer: dict):
 	online = bool(offer) and time_diff_in_seconds(now_datetime(), offer["at"]) < ONLINE_SECONDS
-	lists = {k: offer.get(k, []) for k in ("models", "efforts")}
+	selected = choice(frappe.session.user, offer)
+	models = [_option(o) for o in offer.get("models", [])]
 	return {"enabled": bool(frappe.get_cached_doc("Dictation Settings").assistant_enabled), "online": online,
-		"provider": offer.get("provider", ""), **lists, **choice(frappe.session.user)}
+		"provider": offer.get("provider", ""), "models": models, "efforts": _efforts(offer, selected["model"]), **selected}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -62,8 +85,8 @@ def choose(field: str, value: str):
 
 	_require_desk_user()
 	offer = _offer()
-	lists = {"model": "models", "effort": "efforts"}
-	if field not in lists or not any(o["id"] == value for o in offer.get(lists[field], [])):
+	lists = {"model": offer.get("models", []), "effort": _efforts(offer, choice(frappe.session.user, offer)["model"])}
+	if not any(o["id"] == value for o in lists.get(field, [])):
 		frappe.throw(_("This choice is not offered any more"))
 	frappe.defaults.set_user_default(_key(field, offer["provider"]), value)
-	return options()
+	return _options(offer)

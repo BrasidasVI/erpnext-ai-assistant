@@ -382,10 +382,15 @@ Pass when:
 ### Phase 2: headless proof
 
 Built: Dictation Task record, queue, gateway, output schema, runner with Claude and Codex adapters.
+The Codex runner loads the signed-in account's model catalog at startup and offers the efforts supported by each model.
+The runner and server validate model and effort together. Claude can still be selected in runner configuration.
+On the local site, the user service uses `dev/runner.sh --serve` after the token is registered. See AGENTS.md for the
+reload and restart procedure after code changes.
+The local Compose stack uses `restart: unless-stopped` for its long-running containers. The configurator exits after setup.
 Seven made-up dictations gave the expected result with the Claude CLI, including a misheard client
 name, "this client", several tasks in one, a vague request and instructions hidden in a record.
 
-Still open: a signed-in Codex run, the runner container with a restricted network, and Codex's own
+Still open: the signed-in Codex suite on a throwaway ERPNext site, the runner container with a restricted network, and Codex's own
 read-only shell (it must find nothing to read in that container).
 
 Decided: follow-up turns resend saved state; CLI sessions are not kept.
@@ -646,8 +651,10 @@ on Artificial Analysis, about $2.50 for 10 hours a month with name hints).
 - Cloudflare Tunnel and Access: email allow list, MFA, token validation on the tunnel, ERPNext
   2FA. Check MX, SPF, DKIM and DMARC records before moving nameservers.
 - Bind published ports to localhost or keep them inside Docker.
-- The tablet app manifest needs `crossorigin="use-credentials"` behind Access; handle expired
-  logins.
+- Serve a web app manifest through the custom Frappe app. The tablet installs one app that launches
+  `/desk` in a standalone window with AI Assistant available after sign-in. The manifest link needs
+  `crossorigin="use-credentials"` behind Access. Verify installation and expired sign-in on the tablet
+  through the deployed HTTPS address.
 - Encrypted off-site backups of database, files and site config. Test a restore.
 - Deploy by script. Roll back by restoring both the image and the database. A person approves
   production deploys.

@@ -25,13 +25,25 @@ design and decisions, `TODO.md` for what is left.
 
 ```bash
 dev/up.sh              # local site at http://localhost:8080 (password in dev/.env)
-dev/reload.sh          # after any edit: migrates, clears caches, restarts
+dev/reload.sh          # migrates the app, clears the site cache, restarts backend and worker
 dev/test.sh            # all tests on a throwaway site, about 2-10 minutes
 dev/check-ai.sh        # fixed requests through the real AI; run after changing a prompt, schema or tool
-dev/runner.sh          # works out requests sent on the local site
+dev/runner.sh          # registers the runner token on the site and starts the runner in this terminal
+dev/runner.sh --serve  # starts an already configured runner without Docker access
 ```
 
-Restart the runner after editing `runner/runner.py`. The web workers keep old Python until `dev/reload.sh`.
+## Apply every code update to the local site
+
+1. Run `dev/reload.sh` from the repo root after every code update, before calling the work complete. The app source is
+   mounted into the containers. For changes to the Dockerfiles, dependencies, or Compose configuration, run `dev/up.sh`
+   instead. It builds the affected images, applies the Compose configuration, and calls `dev/reload.sh`.
+2. Restart the AI runner with `systemctl --user restart desk-dictation-runner.service` on this machine.
+   The unit runs `dev/runner.sh --serve` using the token already configured on the site. On a machine that runs the
+   worker in a terminal, stop it and start `dev/runner.sh --serve` again with the existing provider and sign-in.
+   Use plain `dev/runner.sh` with Docker access to register the token on a fresh site.
+3. Check `systemctl --user is-active desk-dictation-runner.service` and
+   `journalctl --user -u desk-dictation-runner.service -n 20 --no-pager`. Refresh the Desk page and open the AI picker.
+   Confirm that it shows a model and its effort choices. If a step fails, report which step and why.
 
 ## Where things are
 

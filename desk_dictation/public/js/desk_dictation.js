@@ -219,6 +219,8 @@
 		const model_button = $(".dd-model");
 		const model_box = $(".dd-models");
 		let ai = null;
+		let choosing_model = false;
+		let model_request = 0;
 		function show_models() {
 			const label = (list, id) => ai[list].find((o) => o.id === id)?.label;
 			model_button.hidden = !ai?.enabled;
@@ -238,6 +240,7 @@
 				for (const option of ai[list]) {
 					const row = document.createElement("button");
 					Object.assign(row, { type: "button", className: "dd-models-row" });
+					row.disabled = choosing_model;
 					row.setAttribute("role", "radio");
 					row.setAttribute("aria-checked", String(option.id === ai[field]));
 					const name = document.createElement("span");
@@ -247,16 +250,17 @@
 					row.append(name, note);
 					if (option.id === ai[field]) row.insertAdjacentHTML("beforeend", frappe.utils.icon("check", "sm", "", "", "", true));
 					row.addEventListener("click", async () => {
-						const before = ai[field];
-						ai[field] = option.id;
+						++model_request;
+						choosing_model = true;
 						show_models();
 						try {
 							ai = await call_method("agent.models.choose", new URLSearchParams({ field, value: option.id }));
 						} catch (error) {
-							ai[field] = before;
 							say(error.message);
+						} finally {
+							choosing_model = false;
+							show_models();
 						}
-						show_models();
 					});
 					group.append(row);
 				}
@@ -265,11 +269,16 @@
 			layout();
 		}
 		async function load_models() {
+			if (choosing_model) return;
+			const request = ++model_request;
 			try {
 				const response = await fetch("/api/method/desk_dictation.agent.models.options", { headers: { Accept: "application/json" } });
-				if (response.ok) ai = (await response.json()).message;
+				if (response.ok) {
+					const { message } = await response.json();
+					if (request === model_request) ai = message;
+				}
 			} catch { /* offline: keep what is shown */ }
-			show_models();
+			if (request === model_request) show_models();
 		}
 		model_button.addEventListener("click", () => {
 			model_box.hidden = !model_box.hidden;

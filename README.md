@@ -35,7 +35,12 @@ Use made-up data only. The Administrator password is in `dev/.env`.
 gateway that can only read and make PDFs (it proposes changes, the server makes them), and puts results in **My Tasks**, where its questions are answered. Leads and quotes open in **Review
 Quote**; Confirm creates them as the signed-in user. Quotations stay drafts.
 Small changes to existing records are saved by the server as the signed-in user, listed, and can be undone; others wait for a tap.
-`RUNNER_PROVIDER=codex` uses Codex; that path has not been run with a signed-in account.
+`RUNNER_PROVIDER=codex dev/runner.sh` uses the Codex CLI. Sign in as the user that runs it with
+`codex login` and use the same `CODEX_HOME` for sign-in and the runner if you use a dedicated profile.
+The runner loads the account's Codex model catalog at startup. Restart it after changing accounts.
+`RUNNER_MODEL` and `RUNNER_EFFORT` can set the starting choices for the site. An optional
+`RUNNER_MODELS=id=Label,id=Label` limits the Codex list to those models. Use
+`RUNNER_PROVIDER=claude dev/runner.sh` to use Claude Code.
 
 ## Manual
 

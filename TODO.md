@@ -4,6 +4,10 @@ Design and decisions are in [plans/voice-assistant.md](plans/voice-assistant.md)
 
 ## Build next
 
+- [ ] **Install ERPNext with AI Assistant as a PWA.** Add a web app manifest through the custom Frappe app so the
+      tablet browser can install it. Verify that the home-screen icon opens Desk in a standalone window and that
+      AI Assistant is available after sign-in. Test through the deployed HTTPS address, including expired sessions.
+
 - [ ] **Haiku misses some requests** (34 of 38 on 2026-11-30; Sonnet 38 of 38): it says a PDF is made without making it, and does not
       always match catalog items. Nothing wrong was saved. Consider a warning in the model picker.
 
@@ -72,8 +76,12 @@ By hand, because it can interrupt the business's email. Write it as a checklist 
 
 ## Test before he uses it
 
-- [ ] **Codex signed in:** every task kind, `dev/check-ai.sh`, and whether remaining usage can be read. Everything depends on this.
-- [ ] His tablet: recording, locking, lost signal, photos, the review bar, installed as an app.
+- [ ] **Codex signed in:** run every task kind on the throwaway site through `dev/check-ai.sh` with multiple models and
+      supported efforts, including receipt images and how web prices are checked. Switch the default to Codex after the suite
+      passes. Check whether remaining usage can be read.
+- [ ] **Local boot check:** the current login has Docker access and the Compose stack has restart policies.
+      Verify ERPNext and the Codex runner from another device after a reboot, before signing in on Ubuntu.
+- [ ] His tablet: recording, locking, lost signal, photos, the review bar.
 - [ ] A real mailbox for receipts, and a real Home Depot receipt.
 - [ ] SerpApi with his own store number and account.
 - [ ] Restore a backup on another machine. Rehearse an upgrade and a rollback.

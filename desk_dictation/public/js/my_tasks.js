@@ -143,6 +143,7 @@ class MyTasks {
 					window.__dd_my_tasks.close();
 					window.desk_dictation?.resume(task);
 				} }] : []),
+				...(task.status === "Done" && task.answers.length ? [this.dismiss(task)] : []),
 				...(task.has_log ? [{ label: __("Details"), variant: "ghost", onclick: () => this.show_log(task) }] : []),
 			],
 		};

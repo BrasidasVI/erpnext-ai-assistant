@@ -501,6 +501,8 @@ Sources, in order:
 
 Every answer links to the page it came from, and says so when the manual does not cover the question. Built;
 the offers to start a task are not.
+Completed answers in My Tasks offer **Follow up** and **Dismiss**. Dismissing removes the card and keeps the saved answer
+available as chat history.
 
 Build: "how do I" answers about the software and code.
 

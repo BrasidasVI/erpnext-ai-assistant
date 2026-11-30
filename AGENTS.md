@@ -58,3 +58,8 @@ Task kinds: Intake, Edit, Room, Scope, Price, Receipt.
 - Every change: a test, and a line in `desk_dictation/manual/desk-dictation.md` if a user would notice it. Update the plan and
   `TODO.md` too.
 - Commit messages: `feat:`, `fix:`, `docs:`. Commit, push and publish only when asked.
+
+## Isolate development from production
+
+Use a separate Git worktree and a separate localhost port and Compose project when developing and testing changes.
+When asked to deploy, merge the tested change into `main` and reload the production checkout.

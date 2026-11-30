@@ -129,6 +129,7 @@ starts again. In My Tasks, **Follow up** carries on an earlier answer.
 ## Questions about the software
 
 Ask "how do I record a deposit?". The answer names the manual page it came from.
+In **My Tasks**, choose **Follow up** to continue the conversation or **Dismiss** to clear the answer from **Recently done**.
 
 ## What is kept
 

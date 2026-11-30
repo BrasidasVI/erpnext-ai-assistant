@@ -156,6 +156,10 @@ class TestFiles(IntegrationTestCase):
 		[done] = api.my_tasks()["done"]
 		self.assertEqual([p["url"] for p in done["answers"][0]["pages"]], ["https://docs.frappe.io/erpnext/quotation"])
 		self.assertTrue(done["answers"][0]["covered"])
+		self.assertEqual(api.dismiss(done["name"]), {"status": "Discarded"})
+		self.assertEqual(api.my_tasks()["done"], [])
+		[previous] = api.chat(done["name"])
+		self.assertEqual(previous["answers"], done["answers"])
 		frappe.set_user("Administrator")
 		# Without a real page it is marked as not covered.
 		job = self.job()

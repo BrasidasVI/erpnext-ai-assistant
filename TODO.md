@@ -10,6 +10,7 @@ Design and decisions are in [plans/voice-assistant.md](plans/voice-assistant.md)
 - [ ] **Scheduled runs.** He writes what and when ("every Monday, list unpaid invoices"). May change records unattended, with the
       same limits as `changes.py`; results and undo in My Tasks. A limit on runs per day, a pause switch, a log.
 - [ ] **How-to answers that offer to do the task**, first and last in the answer, and leave the offer out when usage is spent.
+- [x] **Dismiss completed answers** from My Tasks while keeping the saved conversation.
 - [ ] **Home Depot Pro purchase import.** Needs a sample export.
 - [ ] **Version-upgrade checks** (plan, Phase 6): compatibility tests, worktree and restore scripts, upgrade steps in AGENTS.md.
 - [ ] **Public release** (plan, Phase 10): install docs, what data goes to the AI company, a second AI provider.

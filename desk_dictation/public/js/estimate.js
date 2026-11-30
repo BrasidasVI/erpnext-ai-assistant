@@ -6,8 +6,7 @@
 		return frappe.utils.escape_html(text || "");
 	}
 
-	// options: root (element), user, on_change(), on_edit(editing), key
-	window.__dd_estimate = ({ root, key, on_change, on_edit }) => {
+	window.__dd_estimate = ({ root, key, on_change, on_edit, on_open }) => {
 		let data = null;
 		let current = null; // room type name
 		let editing = false;
@@ -44,7 +43,8 @@
 							${editing && t.name !== current ? "disabled" : ""}>${html(t.title)}</button>`).join("")}</div>
 					<div class="dd-tools">${editing
 						? btn("", __("Cancel"), "dd-cancel", { variant: "ghost" }) + btn("", __("Save topics"), "dd-save", { variant: "solid" })
-						: data.can_edit ? btn("pencil", __("Edit topics"), "dd-edit", { variant: "ghost" }) : ""}</div>
+						: btn("", __("Open room form"), "dd-open-room", { variant: "solid" })
+							+ (data.can_edit ? btn("pencil", __("Edit topics"), "dd-edit", { variant: "ghost" }) : "")}</div>
 				</div>
 				<div class="dd-sections" role="tablist" aria-label="${html(__("Section"))}" ${editing ? "hidden" : ""}>${room.sections.map((s, i) => `
 					<button type="button" role="tab" class="dd-section-tab" data-index="${i}" aria-selected="${i === 0}">${html(s.section)}</button>`).join("")}</div>
@@ -75,7 +75,7 @@
 				if (at >= 0) select(end && list.scrollTop > 0 ? sections.length - 1 : at);
 			}, { passive: true });
 		}
-		root.addEventListener("click", (event) => {
+		root.addEventListener("click", async (event) => {
 			const room_tab = event.target.closest(".dd-tab");
 			const section_tab = event.target.closest(".dd-section-tab");
 			if (room_tab && !editing) {
@@ -88,6 +88,11 @@
 				jumping = Date.now() + 600;
 				select(index);
 				list.scrollTo({ top: section.offsetTop - list.offsetTop, behavior: "smooth" });
+			} else if (event.target.closest(".dd-open-room")) {
+				const button = event.target.closest(".dd-open-room");
+				button.disabled = true;
+				try { await on_open(template()); }
+				finally { button.disabled = false; }
 			} else if (event.target.closest(".dd-edit")) set_editing(true);
 			else if (event.target.closest(".dd-cancel")) set_editing(false);
 			else if (event.target.closest(".dd-save")) save();

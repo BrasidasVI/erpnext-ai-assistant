@@ -381,9 +381,32 @@
 
 		// --- build estimate ---------------------------------------------------
 		const ROOM = `desk_dictation:room:${user}`;
+		const room_requests = new Map();
 		const estimate = window.__dd_estimate({
 			root: estimate_box,
 			key: "desk_dictation",
+			async on_open(room) {
+				if (rec.state.recording || rec.state.starting || busy) {
+					return frappe.show_alert(__("Finish the recording or send first"));
+				}
+				const client_id = room_requests.get(room.name) || newId();
+				room_requests.set(room.name, client_id);
+				busy = "open-room";
+				refresh();
+				try {
+					const result = await call_method("rooms.room.start", new URLSearchParams({ template: room.name, client_id }));
+					room_requests.delete(room.name);
+					set_estimating(false);
+					if (root.classList.contains("dd-open")) toggle_box();
+					frappe.set_route("room-review", result.name);
+					window.__dd_my_tasks.reload();
+				} catch (error) {
+					say(error.message);
+				} finally {
+					busy = "";
+					refresh();
+				}
+			},
 			on_change() {
 				if (estimate?.room) store.set(ROOM, estimate.room.name);
 				show_send();
@@ -591,6 +614,14 @@
 			estimate() {
 				open_box();
 				if (!asking && !estimating) set_estimating(true);
+			},
+			dictate_room(room) {
+				if (rec.state.recording || rec.state.starting || busy) return;
+				open_box();
+				if (asking) set_asking(null);
+				if (estimating) set_estimating(false);
+				screen = { route: location.pathname, screen_doctype: "Room Walkthrough", screen_name: room.name };
+				text.focus();
 			},
 		};
 

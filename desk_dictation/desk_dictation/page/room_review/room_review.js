@@ -1,4 +1,4 @@
-// Review one dictated room before it joins an estimate. Edits save as you go.
+// Fill in or review one room before it joins an estimate. Edits save as you go.
 frappe.pages["room-review"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Review Room"), single_column: true });
 	wrapper.room_review = new RoomReview(page);
@@ -123,7 +123,7 @@ class RoomReview {
 		for (const answer of room.answers) {
 			if (answer.section !== section) {
 				section = answer.section;
-				card = $('<div class="frappe-card room-review__card"><div class="room-review__heading"></div></div>')
+				card = $('<section class="frappe-card room-review__card"><h2 class="room-review__heading"></h2></section>')
 					.appendTo(this.body.find(".room-review__sections"));
 				card.find(".room-review__heading").text(section);
 			}
@@ -144,7 +144,7 @@ class RoomReview {
 	make_row(answer, card) {
 		const id = `room-${answer.id}`;
 		const node = $(`<div class="room-review__row"><label class="room-review__label" for="${id}"><span></span></label>
-			<div><textarea class="form-control" rows="1" id="${id}"></textarea><div class="room-review__choices"></div></div>
+			<div class="room-review__answer"><textarea class="form-control" rows="1" id="${id}"></textarea></div>
 			<div class="room-review__states"></div></div>`).appendTo(card);
 		node.find("label span").text(answer.label);
 		const row = { node, input: node.find("textarea"), state: answer.state, answer };
@@ -152,10 +152,13 @@ class RoomReview {
 			this.mark(row);
 			this.changed();
 		});
-		for (const choice of answer.choices) {
-			frappe.ui.button({ label: choice, size: "sm", onclick: () => {
-				row.input.val(choice).trigger("input").trigger("focus");
-			} }).appendTo(node.find(".room-review__choices"));
+		if (answer.choices.length) {
+			row.choices = $('<select class="form-control room-review__choices"></select>')
+				.attr("aria-label", __("Choose an option for {0}", [answer.label]))
+				.appendTo(node.find(".room-review__answer"));
+			$("<option>").val("").text(__("Choose an option")).prop("disabled", true).appendTo(row.choices);
+			for (const choice of answer.choices) $("<option>").val(choice).text(choice).appendTo(row.choices);
+			row.choices.on("change", () => row.input.val(row.choices.val()).trigger("input"));
 		}
 		row.buttons = {};
 		for (const [state, label] of [["verify", __("To verify")], ["na", __("N/A")]]) {
@@ -171,6 +174,7 @@ class RoomReview {
 	// Badges and buttons of one row.
 	mark(row) {
 		const { node, answer } = row;
+		row.choices?.val(answer.choices.includes(row.input.val()) ? row.input.val() : "");
 		for (const [state, button] of Object.entries(row.buttons)) {
 			const on = row.state === state;
 			$(button).attr({ "aria-pressed": String(on), "data-variant": on ? "subtle" : "ghost", "data-theme": on && state === "verify" ? "amber" : null });
@@ -275,6 +279,7 @@ class RoomReview {
 		}
 		if (room.status !== "Open") return;
 		page.set_primary_action(__("Confirm room"), () => this.confirm());
+		if (!room.busy) page.set_secondary_action(__("Dictate answers"), () => window.desk_dictation.dictate_room(room));
 		page.add_menu_item(__("Discard"), () =>
 			frappe.confirm(__("Discard this room?") + (this.room.photos.length ? " " + __("{0} photo(s) will be deleted and cannot be recovered.", [this.room.photos.length]) : ""), async () => {
 				await this.settle();

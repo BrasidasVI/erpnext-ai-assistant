@@ -85,6 +85,37 @@ class TestRooms(IntegrationTestCase):
 		self.assertEqual(api.task_status(sent["name"])["rooms"][0]["name"], sent["room"])
 		self.assertEqual(len(api.my_tasks()["rooms"]), 1)
 
+	def test_manual_room_can_be_saved_and_dictated_into(self):
+		request_id = secrets.token_hex(16)
+		started = room.start("Galley", request_id)
+		self.assertEqual(room.start("Galley", request_id), started)
+		self.assertEqual(frappe.db.count("Room Walkthrough"), 1)
+		self.assertEqual(frappe.db.count("Dictation Task"), 0)
+		name = started["name"]
+		view = room.get(name)
+		self.assertEqual(view["answers"][0]["choices"], ["Laminate", "Quartz"])
+		self.assertFalse(any(self.answers(view).values()))
+		self.assertEqual(api.my_tasks()["rooms"][0]["name"], name)
+		view = room.save(name, view["revision"], json.dumps({"answers": {"q3": {"answer": "Other finish"}}}))
+		self.assertEqual(self.answers(room.get(name))["Floor finish"], "Other finish")
+		self.dictate("Quartz counter", said(q1="Quartz"), screen_doctype="Room Walkthrough", screen_name=name)
+		view = room.get(name)
+		self.assertEqual(
+			self.answers(view), {"Countertop": "Quartz", "Sink mount": "Undermount", "Floor finish": "Other finish", "Length": ""}
+		)
+		self.assertTrue(view["can_undo"])
+		frappe.set_user(OTHER)
+		self.assertRaises(frappe.DoesNotExistError, room.get, name)
+
+	def test_typed_room_creates_scope_only_when_confirmed(self):
+		name = room.start("Galley", secrets.token_hex(16))["name"]
+		view = room.save(name, 0, json.dumps({"answers": {"q3": {"answer": "Tile"}}}))
+		self.assertFalse(frappe.db.exists("Dictation Task", {"room": name}))
+		quote = room.confirm(name, view["revision"])["quote_draft"]
+		job = self.finish({"lines": [{"description": "Tile floor", "qty": None, "unit": None, "item": None}]})
+		self.assertIn("Floor / Floor finish: Tile", job["text"])
+		self.assertEqual(drafts.get(quote)["lines"][0]["description"], "Galley: Tile floor")
+
 	def test_number_that_was_not_said_is_flagged(self):
 		view = self.make("the length is twenty one feet", said(q4="21 feet"))
 		self.assertEqual(view["answers"][3]["check"], 0)
@@ -228,4 +259,7 @@ class TestRooms(IntegrationTestCase):
 
 	def test_unknown_room_type_is_refused(self):
 		self.assertRaises(frappe.ValidationError, api.send, "room-6", "x", "/desk", room_template="Nope")
+		self.assertRaises(frappe.ValidationError, room.start, "Nope", secrets.token_hex(16))
+		frappe.db.set_value("Room Template", "Galley", "disabled", 1)
+		self.assertRaises(frappe.ValidationError, room.start, "Galley", secrets.token_hex(16))
 		self.assertEqual(rules.conflicts([]), [])

@@ -59,6 +59,11 @@
 .dd-empty { padding: calc(var(--spacing) * 4) 0; color: var(--ink-gray-6); }
 /* Editing topics needs the space. */
 .dd-topics-edit .dd-text, .dd-topics-edit .dd-actions, .dd-topics-edit .dd-head, .dd-topics-edit .dd-status { display: none; }
+@media (max-width: 640px) {
+	.dd-bar { flex-wrap: wrap; }
+	.dd-tabs { max-width: 100%; }
+	.dd-tools { margin-inline-start: auto; }
+}
 @media (pointer: coarse) {
 	.dd-tab, .dd-section-tab, .dd-tools .es-button, .dd-topics .es-button, .dd-handle, .dd-topics input.form-control { min-height: 44px; }
 	.dd-topics .es-button, .dd-handle { min-width: 44px; }

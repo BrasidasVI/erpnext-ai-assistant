@@ -5,7 +5,7 @@ from frappe import _
 from frappe.utils import cint
 
 from desk_dictation import photos as pictures
-from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue
+from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue, turns
 from desk_dictation.files import make_pdf
 from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
 from desk_dictation.retention import clear_finished
@@ -69,7 +69,7 @@ def transcribe():
 @frappe.whitelist(methods=["POST"])
 def send(
 	client_id: str, text: str, route: str = "", screen_doctype: str = "", screen_name: str = "", room_template: str = "",
-	photos: str = "[]",
+	photos: str = "[]", follows: str = "",
 ):
 	"""Save the reviewed text and queue it if the assistant is on. Sending a client_id again is harmless."""
 	_require_desk_user()
@@ -113,10 +113,15 @@ def send(
 			if room_template:
 				frappe.db.set_value("Room Walkthrough", room, "dictation_task", task)
 		elif draft:
-			enqueue(doc.name, kind="Edit", quote_draft=draft)
+			enqueue(doc.name, kind="Edit", quote_draft=draft, follows=_turn(follows))
 		else:
-			enqueue(doc.name)
+			enqueue(doc.name, follows=_turn(follows))
 	return _sent(doc.name)
+
+
+def _turn(task: str):
+	"""A task of this user that can be followed up, else nothing."""
+	return frappe.db.get_value("Dictation Task", {"name": task, "owner": frappe.session.user, "kind": "Intake"}) if task else None
 
 
 def _sent(name: str) -> dict:
@@ -148,6 +153,17 @@ def _task_view(task) -> dict:
 	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn, "has_log": bool(task.log), "notes": _notes(task),
 		"photos": len(pictures.of("Dictation", task.dictation)) if (task.kind or "Intake") == "Intake" else 0,
 		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]")}
+
+
+@frappe.whitelist()
+def chat(task: str):
+	"""A chat up to this task, to show it again."""
+	_require_desk_user()
+	if not _turn(task):
+		frappe.throw(_("Not found"), frappe.DoesNotExistError)
+	names = [row.name for row in turns(task)]
+	rows = frappe.get_all("Dictation Task", {"name": ("in", names), "owner": frappe.session.user}, TASK_FIELDS)
+	return sorted((_task_view(row) for row in rows), key=lambda row: names.index(row["name"]))
 
 
 @frappe.whitelist()

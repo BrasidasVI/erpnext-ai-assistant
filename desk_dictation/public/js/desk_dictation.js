@@ -44,6 +44,8 @@
 		const DRAFT = () => `desk_dictation:draft:${user}${asking ? `:${asking.name}:${asking.turn}` : ""}`;
 		const ID = `desk_dictation:id:${user}`;
 		const PLACE = "desk_dictation:place";
+		const CHAT = `desk_dictation:chat:${user}`;
+		const CHAT_HOURS = 4; // after that, what is said next starts a new chat
 
 		const root = document.createElement("div");
 		root.className = "dd-root";
@@ -61,6 +63,7 @@
 				</div>
 				<div class="dd-estimate" hidden></div>
 				<div class="dd-question" hidden></div>
+				<div class="dd-chat-head" hidden><span>${__("Chat")}</span>${button_html("", __("New chat"), "dd-new-chat", { variant: "ghost", size: "sm" })}</div>
 				<div class="dd-result" hidden></div>
 				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences" placeholder="${__("Dictate or type")}"></textarea>
 				<div class="dd-photos dd-waiting-photos" hidden></div>
@@ -155,8 +158,10 @@
 			button.setAttribute("aria-label", button.title);
 			set_face(button, on_open_face());
 			layout();
-			if (open) load_models();
-			else {
+			if (open) {
+				load_models();
+				load_chat();
+			} else {
 				model_box.hidden = true;
 				model_button.setAttribute("aria-expanded", "false");
 			}
@@ -274,25 +279,69 @@
 		});
 		model_button.hidden = true;
 
-		// PDFs and answers that are ready, until the next dictation.
-		function show_result(tasks = []) {
+		// The chat: what was asked, with its answers and PDFs. What is sent next can refer to it.
+		let chat = [];
+		let pending = ""; // sent, and not answered yet
+		let chat_loaded = false;
+		function set_chat(tasks) {
+			chat = tasks;
+			chat_loaded = true;
+			store.set(CHAT, chat.length ? JSON.stringify({ task: chat.at(-1).name, at: Date.now() }) : "");
+			show_chat();
+		}
+		async function load_chat(task) {
+			if (chat_loaded && !task) {
+				let at = 0;
+				try { at = JSON.parse(store.get(CHAT)).at; } catch { /* none */ }
+				if (chat.length && !pending && Date.now() - at > CHAT_HOURS * 3600000) set_chat([]);
+				return;
+			}
+			let saved = {};
+			try { saved = JSON.parse(store.get(CHAT)) || {}; } catch { /* none */ }
+			const name = task || (Date.now() - saved.at < CHAT_HOURS * 3600000 ? saved.task : "");
+			if (!name) return (chat_loaded = true);
+			try {
+				const response = await fetch(`/api/method/desk_dictation.api.chat?task=${encodeURIComponent(name)}`, { headers: { Accept: "application/json" } });
+				if (response.ok) set_chat((await response.json()).message);
+				else if (response.status === 404) set_chat([]);
+			} catch { /* offline: try again when it opens next */ }
+		}
+		function show_chat() {
 			result_box.replaceChildren();
-			for (const task of tasks) {
+			const add = (css_class, value) => {
+				const node = document.createElement("div");
+				node.className = css_class;
+				node.textContent = value;
+				result_box.append(node);
+				return node;
+			};
+			let newest = null;
+			for (const task of chat) {
+				newest = add("dd-asked", task.answers.map((a) => a.question).join(" ") || task.summary || "");
 				for (const answer of task.answers) result_box.append(window.__dd_files.answer_body(answer));
 				for (const file of task.files) {
-					const row = document.createElement("div");
-					row.className = "dd-file";
+					const row = add("dd-file", "");
 					const name = document.createElement("span");
 					name.textContent = file.held ? __("{0} has lines without a price", [file.title]) : file.file_name;
 					row.append(name);
-					const after = (what) => (what === "left" ? toggle_box() : show_result(tasks));
+					const after = (what) => (what === "left" ? toggle_box() : show_chat());
 					for (const action of window.__dd_files.file_actions(task, file, after)) frappe.ui.button({ size: "sm", ...action }).appendTo(row);
-					result_box.append(row);
 				}
+				if (!task.answers.length && !task.files.length) add("dd-answer-note", __(task.status));
 			}
-			result_box.hidden = !result_box.children.length;
+			if (pending && chat.length) newest = add("dd-asked dd-pending", pending);
+			result_box.hidden = $(".dd-chat-head").hidden = !result_box.children.length || Boolean(asking);
+			text.placeholder = chat.length ? __("Ask a follow-up, or anything else") : __("Dictate or type");
 			layout();
+			if (newest) result_box.scrollTop = newest.offsetTop - result_box.offsetTop;
 		}
+		$(".dd-new-chat").addEventListener("click", () => {
+			pending = "";
+			following = null;
+			set_chat([]);
+			say("");
+			text.focus();
+		});
 
 		function set_asking(task) {
 			store.set(DRAFT(), text.value);
@@ -306,6 +355,7 @@
 			review.hidden = true;
 			say("");
 			show_photos();
+			show_chat();
 			refresh();
 			layout();
 		}
@@ -393,7 +443,6 @@
 			busy = "send";
 			text.readOnly = true;
 			say(__("Sending…"));
-			show_result();
 			refresh();
 			try {
 				const open_draft = review_page()?.draft?.name;
@@ -404,7 +453,7 @@
 				await page?.before_dictation();
 				const reply = task
 					? await call("answer", new URLSearchParams({ task: task.name, turn: task.turn, text: sent }))
-					: await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen, room_template: room?.name || "", photos: JSON.stringify(pictures) }));
+					: await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen, room_template: room?.name || "", photos: JSON.stringify(pictures), follows: (!room && chat.at(-1)?.name) || "" }));
 				photos.sent(draft_key, pictures);
 				text.value = "";
 				if (task) {
@@ -421,6 +470,8 @@
 				else {
 					say(room ? __("{0} sent. You can start the next room.", [room.title]) : __("Sent. Working it out…"));
 					page?.dictated();
+					pending = !task && !room ? sent : "";
+					show_chat();
 					follow(reply.name, Date.now());
 				}
 			} catch (error) {
@@ -453,13 +504,18 @@
 					return follow(dictation, since);
 				}
 				following = null;
+				pending = "";
+				const tasks = result?.tasks || [];
+				const with_result = tasks.filter((t) => t.files.length || t.answers.length);
+				// A chat starts with an answer or a PDF, and then takes in what follows.
+				const turns = chat.length ? tasks.filter((t) => t.kind === "Intake" && !["Queued", "Processing", "Needs Input"].includes(t.status)) : with_result;
+				if (turns.length) set_chat([...chat.filter((c) => !turns.some((t) => t.name === c.name)), ...turns]);
+				else show_chat();
 				if (rec.state.recording || rec.state.starting || busy || asking || text.value.trim() || rec.waiting(DRAFT()) || photos.of(DRAFT()).length) return; // do not talk over a new dictation
 				drafts = result?.drafts || [];
 				rooms = (result?.rooms || []).map((r) => r.name);
-				const tasks = result?.tasks || [];
 				const asked = tasks.find((t) => t.status === "Needs Input");
-				show_result(tasks.filter((t) => t.files.length || t.answers.length));
-				const ready = !result_box.hidden;
+				const ready = with_result.length;
 				const failed_task = tasks.find((t) => t.status === "Failed");
 				const not_available = tasks.flatMap((t) => t.items).filter((i) => !i.available).length;
 				const edited = tasks.length && tasks.every((t) => t.kind === "Edit" || (t.kind === "Room" && t.status === "Done"));
@@ -505,6 +561,13 @@
 			},
 			follow(dictation) {
 				follow(dictation, Date.now());
+			},
+			// Carry on a chat from My Tasks.
+			async resume(task) {
+				if (asking) set_asking(null);
+				open_box();
+				await load_chat(task.name);
+				text.focus();
 			},
 			// Open the topics for the next room.
 			estimate() {
@@ -564,7 +627,6 @@
 				say(__("Recording needs HTTPS or localhost. Typing and dictation apps still work."));
 			} else {
 				review.hidden = true;
-				show_result();
 				rec.start(DRAFT());
 			}
 		});

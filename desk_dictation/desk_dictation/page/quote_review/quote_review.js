@@ -320,17 +320,18 @@ class QuoteReview {
 				secondary_action: { label: __("No"), onclick: () => this.set_party(null, null) },
 			});
 		}
-		const offers = Object.keys(draft.offers);
+		const offers = Object.keys(draft.offers).filter((id) => draft.offers[id].open);
 		if (draft.searching) add({ title: __("Looking up prices…"), description: __("You can keep working."), theme: "blue" });
 		else if (draft.log_task) add({ title: __("Price search finished"), description: draft.log_summary, theme: "gray", primary_action: { label: __("Details"), onclick: () => new window.__dd_my_tasks.MyTasks(document.createElement("div")).show_log({ name: draft.log_task, summary: draft.log_summary }) } });
 		if (draft.searches_left != null && draft.searches_left < 25) add({ title: __("{0} product searches left this month", [draft.searches_left]), description: draft.searches_left ? "" : __("Prices come from saved ones and the web until next month."), theme: "yellow" });
 		if (draft.failed) add({ title: __("Prices were not found"), description: draft.failed, theme: "red", primary_action: { label: __("Try again"), onclick: () => this.find_prices() } });
 		if (offers.length) {
 			add({
-				title: __("{0} price(s) found", [offers.length]),
-				description: __("They are what the store charges. Check each one before using it."),
+				title: __("{0} material cost(s) found", [offers.length]),
+				description: __("What the store charges. You decide what the client pays."),
 				theme: "blue",
-				primary_action: { label: __("Use all"), onclick: () => this.use_found(offers) },
+				primary_action: { label: __("Use all at cost"), onclick: () => this.use_found(offers, 0) },
+				secondary_action: { label: __("Add markup"), onclick: () => this.ask_markup(offers) },
 			});
 		}
 		const unpriced = draft.outcome === "Lead only" ? 0 : draft.lines.filter((l) => l.rate == null).length;
@@ -414,7 +415,7 @@ class QuoteReview {
 		this.refresh_total();
 	}
 
-	// A price found for a line that has none. Using it is the user's choice.
+	// What the line's material costs. What the client pays is the user's choice.
 	make_offer(entry, line) {
 		entry.card.find(".quote-review__offer").remove();
 		const offer = this.draft.offers[line.id];
@@ -424,7 +425,7 @@ class QuoteReview {
 			<div></div><div class="quote-review__offer-detail"></div></div></div>`).appendTo(entry.card);
 		const texts = box.find(".quote-review__offer-text > div");
 		const unit = offer.unit ? ` (${offer.unit})` : "";
-		texts.eq(0).text(`${money(offer.price)}${unit}: ${offer.product}`);
+		texts.eq(0).text(`${__("Material cost")} ${money(offer.price)}${unit}: ${offer.product}`);
 		const when = frappe.datetime.str_to_user(offer.found_on);
 		const bits = [offer.store, __("found {0}", [when]), { "Store page": __("from the store's page"), "Google Shopping": __("from Google Shopping"), "Home Depot": __("from Home Depot's search"), Receipt: __("paid, on a receipt") }[offer.source] || __("from a search result")];
 		texts.eq(1).text(bits.join(" · "));
@@ -434,15 +435,22 @@ class QuoteReview {
 		if (!offer.checked) badge(__("Check: not seen in the text that was read"));
 		if (!offer.fresh) badge(__("Old price"));
 		if (!offer.same_unit) badge(__("Check the unit"));
-		const label = offer.markup ? __("Use {0} (with {1}% markup)", [money(offer.rate), offer.markup]) : __("Use {0}", [money(offer.rate)]);
-		frappe.ui.button({ label, size: "sm", onclick: () => this.use_found([line.id]) }).appendTo(box);
+		if (!offer.open) return;
+		frappe.ui.button({ label: __("Use at cost"), size: "sm", onclick: () => this.use_found([line.id], 0) }).appendTo(box);
+		frappe.ui.button({ label: __("Add markup"), size: "sm", variant: "ghost", onclick: () => this.ask_markup([line.id]) }).appendTo(box);
 	}
 
-	async use_found(ids) {
+	ask_markup(ids) {
+		const usual = this.draft.offers[ids[0]].markup || null;
+		frappe.prompt({ fieldname: "markup", label: __("Markup (%)"), fieldtype: "Percent", default: usual, reqd: 1 },
+			({ markup }) => this.use_found(ids, markup), __("Add markup"), __("Use"));
+	}
+
+	async use_found(ids, markup) {
 		await this.settle();
 		const { message } = await frappe.call({
 			method: "desk_dictation.quotes.research.use_found", type: "POST",
-			args: { name: this.name, revision: this.draft.revision, lines: JSON.stringify(ids) },
+			args: { name: this.name, revision: this.draft.revision, lines: JSON.stringify(ids), markup },
 		});
 		this.show(message);
 	}

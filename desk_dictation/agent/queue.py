@@ -11,6 +11,7 @@ import jsonschema
 from frappe.utils import cint, now_datetime
 
 from desk_dictation import photos
+from desk_dictation.agent import data as facts
 from desk_dictation.agent import manual, models
 from desk_dictation.quotes import reopen, research
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
@@ -39,9 +40,11 @@ def _schema(kind: str) -> dict:
 	return json.loads((HERE / FILES[kind][1]).read_text())
 
 
-def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None, receipt=None) -> str:
+def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None, receipt=None, follows=None) -> str:
 	doc = frappe.new_doc("Dictation Task")
-	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room, "receipt": receipt})
+	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room, "receipt": receipt, "follows": follows})
+	if follows:
+		doc.chat = frappe.db.get_value("Dictation Task", follows, "chat") or follows
 	if owner:
 		doc.owner = owner
 	doc.insert(ignore_permissions=True)
@@ -76,7 +79,7 @@ def _claim(prices=False):
 
 	now = now_datetime()
 	rows = frappe.db.sql(
-		"""select name, owner, dictation, attempts, kind, quote_draft, room, receipt, input, conversation from `tabDictation Task`
+		"""select name, owner, dictation, attempts, kind, quote_draft, room, receipt, input, conversation, follows from `tabDictation Task`
 		where (status = 'Queued' or (status = 'Processing' and grant_expires < %s))
 		and (ifnull(kind, '') = 'Price') = %s order by creation limit 1 for update skip locked""",
 		(now, int(prices)),
@@ -115,6 +118,10 @@ def _claim(prices=False):
 		from desk_dictation import receipts
 
 		job.update(prompt=(HERE / FILES[kind][0]).read_text(), photos=len(receipts.images(row.receipt)))
+	if kind == "Intake":
+		job["context"] = facts.context(row.owner)
+	if kind == "Intake" and row.follows:
+		job["history"] = history(row.follows)
 	if kind == "Edit":
 		job["draft"] = draft_for_ai(row.quote_draft)
 	elif kind == "Room":
@@ -183,7 +190,7 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 	reasons = reopen.check(data["tasks"], row.owner)
 	kinds = {t["kind"] for t in data["tasks"]}
 	files = json.loads(frappe.db.get_value("Dictation Task", task, "files") or "[]")
-	answers = _answers(data)
+	answers = _answers(data, row)
 	error = "; ".join(reasons)[:500] or None
 	if data["question"]:
 		status = "Needs Input"
@@ -191,7 +198,7 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		status = "Needs Review"
 	elif "pdf" in kinds and not files:
 		status, error = "Failed", "The PDF was not made."
-	elif (not kinds and not files) or kinds & NOT_AVAILABLE or ("explain" in kinds and not answers):
+	elif (not kinds and not files) or kinds & NOT_AVAILABLE or (kinds & {"explain", "data"} and not answers):
 		status = "Not Available"
 	else:
 		status = "Done"
@@ -217,14 +224,54 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 	return {"status": status}
 
 
-def _answers(data: dict) -> list[dict]:
-	"""Answers with the manual pages they came from. Pages that do not exist are dropped."""
+def _answers(data: dict, row) -> list[dict]:
+	"""Answers with what they came from. Pages, records and reports that do not exist are dropped."""
 	out = []
 	for entry in data["tasks"]:
-		if entry["kind"] == "explain" and (entry["answer"] or {}).get("text"):
-			pages = [p for p in map(manual.source, entry["answer"]["pages"]) if p]
-			text = entry["answer"]["text"][:6000]
-			out.append({"question": entry["summary"], "text": text, "pages": pages, "covered": bool(pages) and entry["answer"]["covered"]})
+		answer = entry["answer"] or {}
+		if entry["kind"] not in ("explain", "data") or not answer.get("text"):
+			continue
+		text = answer["text"][:6000]
+		shown = {"kind": entry["kind"], "question": answer["asked"][:500] or entry["summary"], "text": text, "at": str(now_datetime())[:16]}
+		if entry["kind"] == "explain":
+			pages = [p for p in map(manual.source, answer["pages"]) if p]
+			shown.update(pages=pages, covered=bool(pages) and answer["covered"])
+		else:
+			said = row.input or frappe.db.get_value("Dictation", row.dictation, "text")
+			said = "\n".join([said or "", *(turn["answer"] for turn in json.loads(row.conversation or "[]"))])
+			shown.update(pages=[], covered=answer["covered"], **facts.clean(row.name, {**answer, "text": text}, row.owner, said))
+		out.append(shown)
+	return out
+
+
+def turns(task: str, limit=8) -> list:
+	"""The chat up to and including this task, oldest first."""
+	out, fields = [], ["name", "dictation", "owner", "follows", "summary", "status", "answers", "files", "question"]
+	while task and len(out) < limit:
+		row = frappe.db.get_value("Dictation Task", task, fields, as_dict=True)
+		if not row or (out and row.owner != out[0].owner):
+			break
+		out.append(row)
+		task = row.follows
+	return out[::-1]
+
+
+def history(task: str) -> list[dict]:
+	"""Earlier turns for the AI: what was asked and what came of it. The words themselves are not kept."""
+	out = []
+	for row in turns(task):
+		answers = json.loads(row.answers or "[]")
+		made = []
+		for draft in frappe.get_all("Quote Draft", {"dictation_task": row.name}, ["lead", "quotation", "status"]):
+			made += [["Lead", draft.lead]] * bool(draft.lead) + [["Quotation", draft.quotation]] * bool(draft.quotation)
+		made += [[f["doctype"], f["name"]] for f in json.loads(row.files or "[]")]
+		for answer in answers:
+			made += [[r["doctype"], r["name"]] for r in answer.get("records", [])]
+		out.append({
+			"asked": "; ".join(a["question"] for a in answers) or row.summary,
+			"result": [{"text": a["text"][:2000], "table": a.get("table")} for a in answers] or row.status,
+			"records": made[:30],
+		})
 	return out
 
 
@@ -254,7 +301,7 @@ def _complete_edit(task, row, data):
 	count = apply_edit(row.quote_draft, data["changes"], said)
 	research.start(row.quote_draft, row.owner, asked=data["find_prices"], store=data["price_store"], only=data["price_lines"])
 	if other := (data["other_request"] or "").strip():
-		enqueue(row.dictation, text=other[:5000], owner=row.owner)
+		enqueue(row.dictation, text=other[:5000], owner=row.owner, follows=row.follows)
 	status = "Done"
 	_update(
 		task,

@@ -100,7 +100,7 @@ class TestPrices(IntegrationTestCase):
 		self.assertEqual((offer["store"], offer["source"]), ("Home Depot", "Search result"))
 		self.assertTrue(offer["found_on"])
 		view = research.use_found(name, view["revision"], json.dumps([line, "zz"]))
-		self.assertEqual((view["lines"][0]["rate"], view["offers"]), (28.03, {}))
+		self.assertEqual((view["lines"][0]["rate"], view["offers"][line]["open"], view["offers"][line]["price"]), (28.03, False, offer["price"]))
 
 	def test_saved_price_is_used_before_searching(self):
 		name = self.draft()

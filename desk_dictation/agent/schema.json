@@ -16,13 +16,34 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["lead", "lead_and_estimate", "estimate", "edit_quotation", "explain", "pdf", "change_record", "unsupported"]
+            "enum": [
+              "lead",
+              "lead_and_estimate",
+              "estimate",
+              "edit_quotation",
+              "explain",
+              "data",
+              "pdf",
+              "change_record",
+              "unsupported"
+            ]
           },
           "summary": { "type": "string" },
           "client": {
             "type": ["object", "null"],
             "additionalProperties": false,
-            "required": ["spoken_name", "match", "doctype", "record", "phone", "email", "address", "city", "state", "pincode"],
+            "required": [
+              "spoken_name",
+              "match",
+              "doctype",
+              "record",
+              "phone",
+              "email",
+              "address",
+              "city",
+              "state",
+              "pincode"
+            ],
             "properties": {
               "spoken_name": { "type": ["string", "null"] },
               "match": { "type": "string", "enum": ["certain", "possible", "none"] },
@@ -64,13 +85,51 @@
           },
           "answer": {
             "type": ["object", "null"],
-            "description": "Only for kind explain",
+            "description": "Only for kinds explain and data",
             "additionalProperties": false,
-            "required": ["text", "pages", "covered"],
+            "required": ["asked", "text", "pages", "covered", "table", "records", "reports"],
             "properties": {
+              "asked": { "type": "string", "description": "The question, worded so it can be understood by itself" },
               "text": { "type": "string" },
-              "pages": { "type": "array", "items": { "type": "string" }, "description": "Pages read with read_manual that the answer uses" },
-              "covered": { "type": "boolean", "description": "Whether those pages answer the question" }
+              "pages": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "explain: pages read with read_manual that the answer uses"
+              },
+              "covered": { "type": "boolean", "description": "Whether what was read answers the question" },
+              "table": {
+                "type": ["object", "null"],
+                "description": "data: at most 8 columns and 50 rows",
+                "additionalProperties": false,
+                "required": ["columns", "rows"],
+                "properties": {
+                  "columns": { "type": "array", "items": { "type": "string" } },
+                  "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } }
+                }
+              },
+              "records": {
+                "type": "array",
+                "description": "data: the records the answer is about, to open",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["doctype", "name"],
+                  "properties": { "doctype": { "type": "string" }, "name": { "type": "string" } }
+                }
+              },
+              "reports": {
+                "type": "array",
+                "description": "data: reports that were run and used",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name", "filters"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "filters": { "type": ["string", "null"], "description": "The filters as JSON" }
+                  }
+                }
+              }
             }
           }
         }

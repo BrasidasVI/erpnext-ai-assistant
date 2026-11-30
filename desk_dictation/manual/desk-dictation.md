@@ -21,8 +21,8 @@ means requests wait until it is started.
 
 ## My Tasks
 
-Tap **My Tasks** in the AI Assistant box. It opens over the page you are on; pull it down, tap **Hide** or go
-back to return. It lists questions to answer, rooms and quotes to review, finished
+Tap **My Tasks** in the AI Assistant box. It opens as a card over the page you are on; tap **Close**, tap the
+dimmed page, pull the card down or go back to return. Signing in opens My Tasks as a page. It lists questions to answer, rooms and quotes to review, finished
 work, PDFs and answers, and anything that did not work. **Try again** repeats a task that failed.
 
 ## Leads and quotes
@@ -37,8 +37,9 @@ different address, the new one is added as the shipping address. Without a city 
 
 Lines without a price are looked up: saved prices first, then the web. **Looking up prices** shows while it runs. Each found
 price shows the store, the product, when it was found and whether it came from the store's page or a search result.
-Tap **Use** or **Use all**, or say "use the prices you found". Nothing is used by itself. You can also say "look up prices
-at Home Depot". Found prices are what the store charges; a markup can be set in **Assistant Settings**. They are kept
+They are material costs: what the store charges. You decide what the client pays: **Use at cost** or **Add markup**, for one
+line or all, or say "use the prices you found". Nothing is used by itself, and the cost stays shown beside the price you
+chose. You can also say "look up prices at Home Depot". The usual markup is set in **Assistant Settings**. They are kept
 under **Setup > Found Prices** with their date and link, and are used again for 30 days.
 
 **Not priced** lists lines without a price, because the client would see 0.00. Go back and add the price, or
@@ -87,6 +88,15 @@ the AI Assistant box or in **My Tasks**.
 
 The file is also attached to the record: open the record and look under **Attachments**. Every PDF made is in the
 **File** list as well. Dictating it again after the record changes makes a new file; the old one stays.
+
+## Questions about your data
+
+Ask "how much have I quoted this month?", "which quotes are not sent?" or "who owes me money?". The answer shows what it
+came from: buttons open the records and reports, and the time says when ERPNext was read. It only reads what you may read.
+"Check these numbers" means a number was not in anything that was read.
+
+Then ask a follow-up: "and last month?" or "make the second one a PDF". The box keeps the chat for four hours; **New chat**
+starts again. In My Tasks, **Follow up** carries on an earlier answer.
 
 ## Questions about the software
 

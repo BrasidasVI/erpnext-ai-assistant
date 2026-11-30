@@ -124,6 +124,10 @@ class MyTasks {
 			bodies: task.answers.map(window.__dd_files.answer_body),
 			actions: [
 				...made.flatMap((f) => window.__dd_files.file_actions(task, f)),
+				...(task.answers.length ? [{ label: __("Follow up"), variant: "ghost", onclick: () => {
+					window.__dd_my_tasks.close();
+					window.desk_dictation?.resume(task);
+				} }] : []),
 				...(task.has_log ? [{ label: __("Details"), variant: "ghost", onclick: () => this.show_log(task) }] : []),
 			],
 		};
@@ -190,9 +194,11 @@ class MyTasks {
 	}
 }
 
-// A full-page sheet that slides down out of the way, back to the page underneath.
+// A card that slides up over the page, and down out of the way again.
 class TaskSheet {
 	constructor() {
+		// The page stays visible around it, and a tap there closes it.
+		this.scrim = $('<div class="dd-scrim" aria-hidden="true"></div>').appendTo(document.body).on("click", () => this.close());
 		this.node = $(`<div class="dd-sheet" role="dialog" aria-modal="true" aria-label="${__("My Tasks")}" inert>
 			<div class="dd-sheet-head"><div class="dd-sheet-grip"></div>
 				<div class="dd-sheet-title">${__("My Tasks")}</div><div class="dd-sheet-tools"></div></div>
@@ -200,7 +206,7 @@ class TaskSheet {
 		const tools = this.node.find(".dd-sheet-tools");
 		frappe.ui.button({ label: __("Add receipt"), icon: "receipt-text", variant: "ghost", onclick: () => this.tasks.add_receipt() }).appendTo(tools);
 		frappe.ui.button({ label: __("All tasks"), variant: "ghost", onclick: () => this.leave(() => frappe.set_route("List", "Dictation Task")) }).appendTo(tools);
-		frappe.ui.button({ icon: "chevron-down", label: __("Hide"), onclick: () => this.close() }).appendTo(tools);
+		frappe.ui.button({ icon: "x", label: __("Close"), onclick: () => this.close() }).appendTo(tools);
 		this.tasks = new MyTasks(this.node.find(".dd-sheet-body"));
 		this.make_drag();
 		// Back hides the sheet and stays on the page. Frappe would draw the page again, and a form would lose what
@@ -225,6 +231,7 @@ class TaskSheet {
 		this.before = document.activeElement;
 		this.place = location.href;
 		history.pushState({ dd_sheet: 1 }, "", location.href);
+		this.scrim.addClass("dd-scrim-open");
 		this.node.prop("inert", false).addClass("dd-sheet-open").css("transform", "");
 		document.body.classList.add("dd-sheet-shown");
 		this.tasks.start();
@@ -233,6 +240,7 @@ class TaskSheet {
 
 	hide() {
 		this.open_now = false;
+		this.scrim.removeClass("dd-scrim-open");
 		this.node.prop("inert", true).removeClass("dd-sheet-open").css("transform", "");
 		document.body.classList.remove("dd-sheet-shown");
 		this.tasks.stop();

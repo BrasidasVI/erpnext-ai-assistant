@@ -149,7 +149,7 @@ class TestFiles(IntegrationTestCase):
 			self.assertTrue(self.call(job, "read_manual", page=page)[0], page)
 
 	def test_answers(self):
-		answer = {"text": "Open it.", "pages": ["erpnext/quotation", "made/up"], "covered": True}
+		answer = {"asked": "How?", "table": None, "records": [], "reports": [], "text": "Open it.", "pages": ["erpnext/quotation", "made/up"], "covered": True}
 		job = self.job()
 		self.assertEqual(queue._complete(job["task"], job["grant"], reply({"kind": "explain", "answer": answer}))["status"], "Done")
 		frappe.set_user(USER)

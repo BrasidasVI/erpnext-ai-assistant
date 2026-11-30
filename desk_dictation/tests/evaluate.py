@@ -74,7 +74,7 @@ def send():
 	frappe.db.set_default("dd_evaluate_state", json.dumps(_state()))
 	frappe.db.commit()
 	frappe.set_user(USER)
-	for case in cases():
+	for case in [c for c in cases() if "follows" not in c]:
 		screen = ("Customer", case["screen"]) if case.get("screen") else ("", "")
 		api.send(f"evaluate {case['id']}", case["text"], "/desk", *screen, photos=json.dumps(_photos(case)))
 	frappe.set_user("Administrator")
@@ -89,7 +89,13 @@ def _task(case):
 def answer_questions():
 	_guard()
 	asked_ids = []
+	tasks = {c["id"]: _task(c).name for c in cases() if "follows" not in c}
 	for case in cases():
+		if "follows" in case:
+			frappe.set_user(USER)
+			api.send(f"evaluate {case['id']}", case["text"], "/desk", follows=tasks[case["follows"]])
+			frappe.set_user("Administrator")
+			continue
 		task = _task(case)
 		asked = task.status == "Needs Input"
 		if asked != bool(case.get("question")):
@@ -114,14 +120,21 @@ def check():
 		files, answers = json.loads(task.files or "[]"), json.loads(task.answers or "[]")
 		got = {
 			# The reply of a finished task is deleted, but its files and answers stay.
-			"kinds": sorted(t["kind"] for t in tasks) or ["pdf"] * bool(files) + ["explain"] * bool(answers),
+			"kinds": sorted(t["kind"] for t in tasks) or ["pdf"] * bool(files) + [a["kind"] for a in answers],
 			"client": next((t["client"]["record"] for t in tasks if t["client"] and t["client"]["record"]), None),
 			"items": sorted({line["item"] for t in tasks for line in t["lines"] if line["item"]}),
 			"phone": next((re.sub(r"\D", "", t["client"]["phone"]) for t in tasks if t["client"] and t["client"]["phone"]), None),
 		}
 		asked = case["id"] in asked_ids or task.status == "Needs Input"
 		wrong = [k for k in ("client", "phone") if k in case and got[k] != case[k]]
-		wrong += ["kinds"] if got["kinds"] != sorted(case["kinds"]) else []
+		wrong += ["kinds"] if "kinds" in case and got["kinds"] != sorted(case["kinds"]) else []
+		shown = json.dumps(answers)
+		wrong += [f"numbers {shown}"] if any(f"{n}" not in shown.replace(",", "") for n in case.get("numbers", [])) else []
+		wrong += [f"names {shown}"] if any(n not in shown for n in case.get("names", [])) else []
+		wrong += ["no record"] if case.get("record") and not any(a.get("records") for a in answers) else []
+		wrong += [f"unseen numbers {shown}"] if any(a.get("unseen") for a in answers) else []
+		if case.get("refused"):
+			print("      refused with:", task.summary, shown, task.result)
 		wrong += ["items"] if not set(case.get("items", [])) <= set(got["items"]) else []
 		wrong += ["extra items"] if case.get("only_items") and got["items"] != sorted(case["items"]) else []
 		wrong += ["question"] if asked != bool(case.get("question")) else []

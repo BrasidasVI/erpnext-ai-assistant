@@ -59,11 +59,41 @@
 		return [anyway, record];
 	}
 
-	// One answer with the pages it came from.
+	function answer_table({ columns, rows }) {
+		const box = text("div", "dd-answer-table", "");
+		const table = document.createElement("table");
+		const add = (parent, tag, cells) => {
+			const row = parent.insertRow();
+			for (const cell of cells) row.append(text(tag, /^[^a-z]*\d[\d,.\s$%]*$/i.test(cell) ? "dd-number" : "", cell));
+		};
+		add(table.createTHead(), "th", columns);
+		const body = table.createTBody();
+		rows.forEach((row) => add(body, "td", row));
+		box.append(table);
+		return box;
+	}
+
+	// One answer with what it came from.
 	function answer_body(answer) {
 		const body = text("div", "dd-answer", "");
 		body.append(text("div", "dd-answer-text", answer.text));
-		if (!answer.covered) body.append(text("div", "dd-answer-note", __("The manual does not fully cover this. Check it before relying on it.")));
+		if (answer.table) body.append(answer_table(answer.table));
+		const note = (value) => body.append(text("div", "dd-answer-note", value));
+		if (answer.unseen?.length) note(__("Check these numbers, they were not read from ERPNext: {0}", [answer.unseen.map((n) => format_number(n, null, n % 1 ? 2 : 0)).join(", ")]));
+		if (!answer.covered) note(answer.kind === "data" ? __("ERPNext's records may not fully answer this.") : __("The manual does not fully cover this. Check it before relying on it."));
+		const links = [
+			...(answer.reports || []).map((r) => [__("Report: {0}", [__(r.name)]), () => {
+				frappe.route_options = r.filters;
+				window.__dd_my_tasks.go("query-report", r.name);
+			}]),
+			...(answer.records || []).slice(0, 8).map((r) => [`${__(r.doctype)} ${r.title || r.name}`, () => window.__dd_my_tasks.go("Form", r.doctype, r.name)]),
+		];
+		if (links.length) {
+			const row = text("div", "dd-answer-links", "");
+			for (const [label, onclick] of links) frappe.ui.button({ label, size: "sm", onclick }).appendTo(row);
+			body.append(row);
+		}
+		if (answer.kind === "data" && answer.at) note(__("From ERPNext at {0}", [frappe.datetime.str_to_user(answer.at)]));
 		for (const page of answer.pages) {
 			const line = text("div", "dd-answer-note", page.url ? `${__("From the ERPNext manual")}: ` : `${__("From the AI Assistant help")}: `);
 			if (page.url) {

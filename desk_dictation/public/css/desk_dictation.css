@@ -74,7 +74,20 @@
 .dd-answer-text { line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .dd-answer-note { margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-6); }
 .dd-answer-note a { text-decoration: underline; }
-@media (pointer: coarse) { .dd-file .es-button { min-height: 44px; } }
+.dd-answer-links { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 2); }
+.dd-answer-table { max-width: 100%; margin-top: calc(var(--spacing) * 2); overflow-x: auto; }
+.dd-answer-table table { border-collapse: collapse; font-size: var(--text-sm); }
+.dd-answer-table th, .dd-answer-table td { padding: var(--spacing) calc(var(--spacing) * 2); border-bottom: 1px solid var(--outline-gray-1, var(--border-color)); text-align: start; white-space: nowrap; }
+.dd-answer-table th { color: var(--ink-gray-6); font-weight: var(--font-weight-medium); }
+.dd-answer-table .dd-number { text-align: end; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .dd-file .es-button, .dd-answer-links .es-button { min-height: 44px; } }
+
+/* The chat. */
+.dd-chat-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--text-sm); color: var(--ink-gray-6); }
+.dd-chat-head[hidden] { display: none; }
+.dd-asked { width: fit-content; max-width: 85%; margin: calc(var(--spacing) * 2) 0 calc(var(--spacing) * 2) auto; padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5); border-radius: var(--radius-lg, 10px); background: var(--surface-gray-3); color: var(--ink-gray-9); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.dd-pending { opacity: 0.6; }
+.dd-topics-edit .dd-chat-head, .dd-topics-edit .dd-result, .dd-estimating .dd-chat-head, .dd-estimating .dd-result { display: none; }
 
 /* Photos. Also on the review pages. */
 .dd-photos { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); }

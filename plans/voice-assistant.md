@@ -559,7 +559,30 @@ Tested 2026-11-29: Home Depot Canada, Rona, Home Hardware and Canac refuse autom
 Playwright browser; Timber Mart opens. Blocks are not worked around. Ideas: price from a screenshot or
 receipt, importing supplier price files.
 
-My Tasks is a sheet over any page; reviews stay pages.
+A found price is a material cost. The client's price is his decision on each quote: at cost, or a markup he types. The cost
+stays shown beside it. Labour, including picking up materials, is never looked up.
+
+My Tasks is a card over any page (dimmed page around it, **Close**, tap outside); reviews stay pages. Signing in opens the
+My Tasks page (`default_app`, set on install if the site has none).
+
+### Data questions and chat (Phase 9, steps 1 and 2)
+
+Built. Kind `data` with three read tools: `find_reports`, `run_report` (Flow's own function; only reports that came with
+ERPNext, on records the assistant may read) and `total_records` (count, sum, average over all matching records, as the
+user). Numbers in an answer are compared with the numbers the tools returned; others are listed as "Check these numbers".
+Records and reports are links, dropped if the user cannot open them.
+
+Chat: a task can follow another one of the same user. The AI gets the earlier questions as it reworded them, answers and
+records made, at most 8 turns; what was said is still deleted.
+
+Next, in order: changes to records with review and undo; files and saved instructions; memory and document search;
+scheduled runs, which may change records unattended. Never: Python, system structure, users, permissions, secrets, public
+chat. Sending, deleting, submitting and payments need his tap.
+
+### Parent and child lines (not built)
+
+ERPNext's Product Bundle is one level, needs catalog Items, and lists the parts in a Quotation's Packed Items; a BOM is for
+manufacturing and multi-level. Quotation lines themselves have no parent. Dictated lines have no Item, so grouping would be ours.
 
 ### Phase 9: actions on existing records
 

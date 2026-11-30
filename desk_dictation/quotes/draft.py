@@ -273,7 +273,7 @@ def apply_edit(name: str, changes: list[dict], said: str) -> int:
 			log.append({"path": line_id, "before": lines.pop(line_id), "after": None, "order": order})
 		elif op == "use_found_price" and line_id in lines:
 			offer = offers.get(line_id)
-			if offer and not lines[line_id]["manual_rate"]:
+			if offer and offer["open"] and not lines[line_id]["manual_rate"]:
 				updated = {**lines[line_id], "rate": offer["rate"], "manual_rate": 1}
 				log.append({"path": f"{line_id}.rate", "before": lines[line_id], "after": updated})
 				lines[line_id] = updated

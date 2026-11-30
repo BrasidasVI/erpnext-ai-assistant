@@ -41,6 +41,9 @@ add_to_apps_screen = [
 	}
 ]
 
+after_install = "desk_dictation.agent.setup.after_install"
+before_uninstall = "desk_dictation.agent.setup.before_uninstall"
+
 # Once a day, and every five minutes for receipts that were emailed.
 scheduler_events = {
 	"daily": ["desk_dictation.retention.clear_finished"],

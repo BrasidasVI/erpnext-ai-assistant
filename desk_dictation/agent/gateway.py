@@ -15,7 +15,7 @@ from frappe.utils.response import json_handler
 from werkzeug.wrappers import Response
 
 from desk_dictation import photos
-from desk_dictation.agent import manual
+from desk_dictation.agent import data, manual
 from desk_dictation.files import make_pdf
 from desk_dictation.quotes import shopping
 
@@ -78,7 +78,7 @@ SEARCH_PRODUCTS = {
 	"annotations": {"readOnlyHint": True},
 }
 # Questions and PDFs are asked for in a new dictation.
-INTAKE_TOOLS = {t["name"]: t for t in (SEARCH_MANUAL, READ_MANUAL, MAKE_PDF)}
+INTAKE_TOOLS = {t["name"]: t for t in (SEARCH_MANUAL, READ_MANUAL, MAKE_PDF)} | data.TOOLS
 MAX_PDFS = 5
 MAX_LIST = 50
 MAX_REPLY = 60_000
@@ -140,7 +140,7 @@ def _task_for_grant(grant: str):
 	return frappe.db.get_value(
 		"Dictation Task",
 		{"grant_hash": hash_grant(grant), "status": "Processing", "grant_expires": (">", now_datetime())},
-		["name", "owner", "dictation", "kind", "quote_draft", "room", "receipt", "input", "conversation"],
+		["name", "owner", "dictation", "kind", "quote_draft", "room", "receipt", "input", "conversation", "follows"],
 		as_dict=True,
 	)
 
@@ -208,6 +208,8 @@ def call_tool(task, name, arguments) -> dict:
 			elif name == "read_manual":
 				page = manual.read(str(arguments.get("page") or ""))
 				result = _text(page) if page else _error("No such page")
+			elif name in data.TOOLS:
+				result = _text(data.call(name, arguments))
 			else:
 				_check(name, arguments)
 				result = _run(tools[name], arguments)
@@ -227,6 +229,8 @@ def call_tool(task, name, arguments) -> dict:
 		frappe.clear_messages()
 	if len(json.dumps(result)) > MAX_REPLY:
 		return _error("Too much data. Ask for fewer records or fields.")
+	if (task.kind or "Intake") == "Intake" and not result["isError"]:
+		data.remember(task.name, result["content"][0]["text"])
 	return result
 
 

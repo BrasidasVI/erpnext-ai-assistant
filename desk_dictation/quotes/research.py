@@ -256,7 +256,7 @@ def log_choices(task: str, request: str, prices: list[dict], found: dict):
 
 
 def for_view(doc, lines: list[dict]) -> dict:
-	"""The found price of each unpriced line, and what it becomes with the markup."""
+	"""What each line's material costs at the store. Open ones have no price on the quote yet."""
 	found = json.loads(doc.found or "{}")
 	names = [found[l["id"]] for l in lines if l["id"] in found]
 	rows = {r.name: r for r in frappe.get_all("Found Price", {"name": ("in", names)}, FIELDS)} if names else {}
@@ -264,8 +264,8 @@ def for_view(doc, lines: list[dict]) -> dict:
 	out = {}
 	for line in lines:
 		row = rows.get(found.get(line["id"]))
-		if row and line["rate"] is None:
-			out[line["id"]] = {**row, "fresh": _fresh(row), "rate": flt(row.price * (1 + markup / 100), 2), "markup": markup,
+		if row:
+			out[line["id"]] = {**row, "open": line["rate"] is None, "fresh": _fresh(row), "rate": flt(row.price * (1 + markup / 100), 2), "markup": markup,
 				"same_unit": not row.unit or not line["uom"] or _same_unit(row.unit, line["uom"])}
 	return out
 
@@ -290,12 +290,14 @@ def state(doc) -> dict:
 		"log_task": task.name if done else None, "log_summary": task.summary if done else None}
 
 
-def use(doc, line_ids: list[str]) -> list[str]:
-	"""Put found prices on lines. Returns the lines that changed. The caller stores the draft."""
+def use(doc, line_ids: list[str], markup: float | None = None) -> list[str]:
+	"""Put found prices on lines, at cost or marked up. Returns the lines that changed. The caller stores the draft."""
 	lines, found, changed = json.loads(doc.lines or "[]"), offers(doc), []
 	for line in lines:
-		if line["id"] in line_ids and line["id"] in found:
-			line.update(rate=found[line["id"]]["rate"], manual_rate=1)
+		offer = found.get(line["id"])
+		if line["id"] in line_ids and offer and offer["open"]:
+			rate = offer["rate"] if markup is None else flt(offer["price"] * (1 + markup / 100), 2)
+			line.update(rate=rate, manual_rate=1)
 			changed.append(line["id"])
 	doc.lines = json.dumps(lines)
 	return changed
@@ -317,12 +319,14 @@ def find_new(name: str):
 
 
 @frappe.whitelist(methods=["POST"])
-def use_found(name: str, revision: int, lines: str):
+def use_found(name: str, revision: int, lines: str, markup: float | None = None):
+	if markup is not None and not 0 <= flt(markup) <= 1000:
+		frappe.throw(_("The markup must be between 0 and 1000%"))
 	doc = drafts.load(name, for_update=True)
 	if drafts.busy_edit(name):
 		frappe.throw(_("Wait for the dictated change to finish"))
 	drafts.check_revision(doc, revision)
-	use(doc, json.loads(lines))
+	use(doc, json.loads(lines), None if markup is None else flt(markup))
 	return drafts.view(drafts.store(doc))
 
 

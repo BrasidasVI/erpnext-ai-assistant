@@ -83,6 +83,8 @@ searched: "what does the spec say about the soffit?". Only files you may open ar
 
 ## Build estimate
 
+Open **Room Checklists** on the ERPNext desktop to go straight to the room picker.
+
 1. Tap **Build estimate** in the AI Assistant box and choose a room.
 2. Tap **Open room form** to fill in all the topics on one page. Pick from a dropdown where choices are available,
    or type your own answer. Drafts save as you go and reopen under **My Tasks → Rooms to review**.

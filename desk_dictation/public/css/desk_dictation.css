@@ -1,4 +1,14 @@
 /* Built on Frappe's Espresso tokens and components, so it follows the theme. */
+body.desktop-page .dd-room-checklists {
+	background: transparent;
+	color: inherit;
+}
+body.desktop-page .dd-room-checklists:focus-visible {
+	outline: 2px solid var(--outline-blue-1, var(--ink-gray-8));
+	outline-offset: -2px;
+}
+body.desktop-page .dd-room-checklists .icon-title { white-space: normal; }
+
 /* Above Frappe dialogs (1050) so the box works while one is open; below menus and toasts (2000). */
 .dd-root { position: fixed; z-index: 1060; display: flex; align-items: flex-end; gap: calc(var(--spacing) * 2); max-width: calc(100vw - 32px); }
 .dd-root[data-side="right"] { flex-direction: row-reverse; }

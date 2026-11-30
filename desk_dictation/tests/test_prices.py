@@ -56,7 +56,7 @@ class TestPrices(IntegrationTestCase):
 		sent = api.send(secrets.token_hex(8), "a quote")
 		job = queue._claim()
 		lines = [{"description": t, "qty": 1, "unit": "Nos", "item": None} for t in texts or ("2x10 x 8 pressure treated lumber",)]
-		reply = {"question": None, "tasks": [{**entry(lines=lines), "answer": None}]}
+		reply = {"question": None, "tasks": [{**entry(lines=lines), "answer": None, "quotation": None}]}
 		for field in ("city", "state", "pincode"):
 			reply["tasks"][0]["client"].setdefault(field, None)
 		frappe.set_user("Guest")  # as the runner is
@@ -84,7 +84,7 @@ class TestPrices(IntegrationTestCase):
 		data = json.loads(job["text"])
 		self.assertEqual((data["currency"], data["lines"][0]["description"]), (research._currency(), "2x10 x 8 pressure treated lumber"))
 		task = gateway._task_for_grant(job["grant"])
-		for tool in ("list_documents", "get_screen_context", "make_pdf", "search_manual"):
+		for tool in ("list_documents", "get_screen_context", "make_pdf", "search_manual", "search_products"):
 			self.assertTrue(gateway.call_tool(task, tool, {"doctype": "Lead"})["isError"], tool)
 
 	def test_found_price_is_offered_saved_and_used_only_when_asked(self):
@@ -118,20 +118,33 @@ class TestPrices(IntegrationTestCase):
 		self.finish(job, found(self.line(third), record=saved["record"], price=None))
 		self.assertFalse(drafts.get(third)["offers"][self.line(third)]["fresh"])
 
-	def test_google_shopping_comes_first_and_only_the_choice_is_the_ais(self):
+	def test_only_the_choice_is_the_ais(self):
 		listed = [{"title": "PT 2x10x8", "store": "Rona", "price": 24.1, "link": "https://g.ca/1"}]
-		with patch.object(research.shopping, "available", return_value=True), patch.object(research.shopping, "search", return_value=listed), \
-			patch.object(frappe, "enqueue") as later:
-			name = self.draft()
-			self.assertEqual(queue._claim(prices=True), {})  # not before the lookups are done
-			self.assertTrue(drafts.get(name)["searching"])
-			research.prepare(later.call_args.kwargs["task"])
+		hd = [{"title": "Premium 2x10x8", "store": "Home Depot Canada", "price": 25.75, "link": "https://hd.ca/1", "stock": "In Stock"}]
+		self.settings(home_depot_store="7062")
+		name = self.draft()
 		job = queue._claim(prices=True)
-		self.assertEqual(json.loads(job["text"])["lines"][0]["shopping"], listed)
+		task = gateway._task_for_grant(job["grant"])
+		self.assertTrue(gateway.call_tool(task, "search_products", {"query": "x"})["isError"])  # no key
+		with patch.object(research.shopping, "available", return_value=True), patch.object(research.shopping, "search", return_value=(listed, "")), \
+			patch.object(research.shopping, "search_home_depot", return_value=(hd, "")):
+			self.assertEqual([t["name"] for t in gateway._listed(task)], ["search_products"])
+			self.assertTrue(gateway.call_tool(task, "list_documents", {"doctype": "Lead"})["isError"])
+			rows = json.loads(gateway.call_tool(task, "search_products", {"query": " 2x10x8  treated "})["content"][0]["text"])
+			self.assertEqual([(r["id"], r["store"]) for r in rows], [("s1.1", "Home Depot Canada")])
+			rows = json.loads(gateway.call_tool(task, "search_products", {"query": "x", "other_stores": True})["content"][0]["text"])
+			self.assertEqual([(r["id"], r["store"]) for r in rows], [("s2.1", "Rona")])
+			for _n in range(30):
+				gateway.call_tool(task, "search_products", {"query": "again"})
 		line = self.line(name)
-		self.finish(job, found(line, shopping=0, price=1.0, store="Fake", url="https://fake.ca"), found(line, shopping=7))
+		self.finish(job, found(line, shopping="s1.1", price=1.0, store="Fake", url="https://fake.ca"), found(line, shopping="s9.9"))
 		offer = drafts.get(name)["offers"][line]
-		self.assertEqual((offer["price"], offer["store"], offer["source"], offer["checked"]), (24.1, "Rona", "Google Shopping", 1))
+		self.assertEqual((offer["price"], offer["store"], offer["source"], offer["checked"]), (25.75, "Home Depot Canada", "Home Depot", 1))
+		log = api.task_log(task.name)
+		self.assertEqual((log[0]["query"], log[1]["results"][0]["price"], len(log)), ("2x10x8 treated", 24.1, research.shopping.MAX_SEARCHES + 1))
+		self.assertTrue(log[-1]["choices"][0]["found"])
+		frappe.set_user(OTHER)
+		self.assertRaises(frappe.DoesNotExistError, api.task_log, task.name)
 
 	def test_saved_page_is_read_again_without_ai(self):
 		name = self.draft()
@@ -156,6 +169,22 @@ class TestPrices(IntegrationTestCase):
 		self.finish(queue._claim(prices=True), *bad)
 		self.assertEqual((drafts.get(name)["offers"], frappe.db.count("Found Price")), ({}, 1))
 		self.assertIn("0 of 2", frappe.db.get_value("Dictation Task", {"quote_draft": name, "kind": "Price"}, "summary"))
+
+	def test_lines_are_looked_up_once_unless_they_change(self):
+		name = self.draft()
+		self.finish(queue._claim(prices=True), found(self.line(name), price=None, currency=None))
+		self.assertEqual(research.find_new(name)["started"], 0)
+		self.assertEqual(drafts.get(name)["offers"], {})
+		view = drafts.get(name)
+		view["lines"][0]["description"] = "2x10 x 12 pressure treated lumber"
+		view = drafts.save(name, view["revision"], json.dumps({"lines": view["lines"]}))
+		self.assertEqual(research.find_new(name)["started"], 1)
+		self.finish(queue._claim(prices=True))
+		self.assertEqual(research.find(name)["started"], 1)  # asked again
+
+	def test_tasks_it_starts_belong_to_the_user(self):
+		name = self.draft()
+		self.assertEqual(frappe.db.get_value("Dictation Task", {"quote_draft": name, "kind": "Price"}, "owner"), USER)
 
 	def test_settings(self):
 		self.settings(price_research="When asked")

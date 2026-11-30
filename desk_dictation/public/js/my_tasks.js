@@ -87,6 +87,7 @@ class MyTasks {
 		const mixed = partly.filter((t) => t.items.every((i) => i.available));
 		this.section(__("Done, with a draft to review"), mixed, (t) => ({ ...this.finished(t), title: t.summary }));
 		this.section(__("Not available yet"), [...of("Not Available"), ...partly.filter((t) => !mixed.includes(t))], (t) => ({
+			detail: [t.error, ...t.notes].filter(Boolean).join("\n"),
 			title: t.status === "Not Available" && t.items.length < 2 ? t.summary : __("{0} requests", [t.items.length]),
 			items: t.status === "Not Available" && t.items.length < 2 ? [] : t.items,
 			bodies: this.finished(t).bodies,
@@ -121,7 +122,10 @@ class MyTasks {
 			title: task.summary || __("Request"),
 			detail: [...made.map((f) => f.file_name), frappe.datetime.str_to_user(task.creation), ...(task.model ? [task.model] : [])].join(" · "),
 			bodies: task.answers.map(window.__dd_files.answer_body),
-			actions: made.flatMap((f) => window.__dd_files.file_actions(task, f)),
+			actions: [
+				...made.flatMap((f) => window.__dd_files.file_actions(task, f)),
+				...(task.has_log ? [{ label: __("Details"), variant: "ghost", onclick: () => this.show_log(task) }] : []),
+			],
 		};
 	}
 
@@ -149,6 +153,22 @@ class MyTasks {
 			}
 			for (const action of actions) frappe.ui.button(action).appendTo(card.find(".my-tasks__actions"));
 		}
+	}
+
+	// The searches behind a price lookup.
+	async show_log(task) {
+		const { message: log } = await frappe.call({ method: "desk_dictation.api.task_log", type: "GET", args: { task: task.name } });
+		const esc = frappe.utils.escape_html;
+		const html = log.map((entry) => {
+			if (entry.choices) {
+				const rows = entry.choices.map((c) => `<li>${c.found ? "✓" : "✗"} ${esc(c.line)}${c.how ? ` (${esc(c.how)})` : ""}${c.note ? `: ${esc(c.note)}` : ""}</li>`);
+				return `<h5>${__("Decided")} · ${esc(entry.at)}</h5><ul>${rows.join("")}</ul>`;
+			}
+			const searched = entry.searched.map((s) => `${esc(s.source)}: ${s.problem ? esc(s.problem) : __("{0} result(s)", [s.results])}${s.cached ? ` (${__("saved search")})` : ""}`).join(" · ");
+			const rows = entry.results.map((r) => `<li>${format_currency(r.price)} ${esc(r.store)}: ${esc(r.title)}</li>`);
+			return `<h5>${esc(entry.query)}</h5><div>${esc(entry.at)} · ${searched}</div><details><summary>${__("Results")}</summary><ul>${rows.join("")}</ul></details>`;
+		});
+		frappe.msgprint({ title: task.summary, message: html.join("") || __("Nothing was logged"), wide: true });
 	}
 
 	dismiss(task) {

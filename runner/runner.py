@@ -95,13 +95,18 @@ def run(command: list, prompt: str, cwd: str, env: dict, timeout=TIMEOUT) -> str
 	return done.stdout
 
 
-def claude(job: dict, prompt: str, folder: str) -> dict:
-	if job.get("web"):
-		return claude_web(job, prompt, folder)
+def mcp_config(job: dict, folder: str) -> Path:
 	server = {"type": "http", "url": MCP_URL, "headers": {"X-Dictation-Grant": job["grant"], **headers()}}
 	config = Path(folder, "mcp.json")  # a file, so the grant is not in the process list
 	config.write_text(json.dumps({"mcpServers": {"erp": server}}))
 	config.chmod(0o600)
+	return config
+
+
+def claude(job: dict, prompt: str, folder: str) -> dict:
+	if job.get("web"):
+		return claude_web(job, prompt, folder)
+	config = mcp_config(job, folder)
 	model, effort = picked(job)
 	out = run(
 		[
@@ -122,13 +127,15 @@ def claude(job: dict, prompt: str, folder: str) -> dict:
 
 
 def claude_web(job: dict, prompt: str, folder: str) -> dict:
-	"""Web search only. It has no way to reach ERPNext, so nothing on a page can."""
+	"""Web search, and one ERPNext tool that searches for products. No tool reads records, so nothing on a page can."""
+	config = mcp_config(job, folder)
 	model, effort = picked(job)
 	out = run(
 		[
 			"claude", "-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose",
 			"--restricted", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-			"--tools", "WebSearch,WebFetch", "--strict-mcp-config", "--allowedTools", "WebSearch,WebFetch",
+			"--tools", "WebSearch,WebFetch", "--strict-mcp-config", "--mcp-config", str(config),
+			"--allowedTools", "WebSearch,WebFetch,mcp__erp",
 			"--permission-mode", "dontAsk", "--max-budget-usd", "2",
 			"--system-prompt", job["prompt"], "--json-schema", json.dumps(job["schema"]),
 		],
@@ -160,14 +167,14 @@ def codex(job: dict, prompt: str, folder: str) -> dict:
 	"""Untested until someone signs in to Codex. Codex keeps a read-only shell, so run it in a container."""
 	schema, last = Path(folder, "schema.json"), Path(folder, "last.json")
 	schema.write_text(json.dumps(job["schema"]))
-	if job.get("web"):
-		config = ['web_search="live"']
-	else:
-		config = ['mcp_servers.erp.url="%s"' % MCP_URL, 'mcp_servers.erp.default_tools_approval_mode="approve"', 'web_search="disabled"']
-		grants = {"X-Dictation-Grant": "DICTATION_GRANT"} | ({"X-Frappe-Site-Name": "ERP_SITE"} if SITE else {})
-		config.append(
-			"mcp_servers.erp.env_http_headers={%s}" % ",".join(f'"{k}"="{v}"' for k, v in grants.items())
-		)
+	config = [
+		'mcp_servers.erp.url="%s"' % MCP_URL, 'mcp_servers.erp.default_tools_approval_mode="approve"',
+		'web_search="%s"' % ("live" if job.get("web") else "disabled"),
+	]
+	grants = {"X-Dictation-Grant": "DICTATION_GRANT"} | ({"X-Frappe-Site-Name": "ERP_SITE"} if SITE else {})
+	config.append(
+		"mcp_servers.erp.env_http_headers={%s}" % ",".join(f'"{k}"="{v}"' for k, v in grants.items())
+	)
 	model, effort = picked(job)
 	config.append(f'model_reasoning_effort="{effort}"')
 	job["used"] = f"{model or 'default'}, {EFFORT_LABELS[effort]}"
@@ -178,7 +185,7 @@ def codex(job: dict, prompt: str, folder: str) -> dict:
 			*[part for c in config for part in ("-c", c)],
 			*(["-m", model] if model else []), "-",
 		],
-		job["prompt"] + "\n\n" + prompt, folder, clean_env(**({} if job.get("web") else {"DICTATION_GRANT": job["grant"]}), ERP_SITE=SITE),
+		job["prompt"] + "\n\n" + prompt, folder, clean_env(DICTATION_GRANT=job["grant"], ERP_SITE=SITE),
 		PRICE_TIMEOUT if job.get("web") else TIMEOUT,
 	)
 	return json.loads(last.read_text())

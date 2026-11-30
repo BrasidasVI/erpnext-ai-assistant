@@ -149,7 +149,7 @@ class TestAgent(IntegrationTestCase):
 		line = {"description": "Deck boards", "qty": 2, "unit": None, "item": "NOT-REAL"}
 		client = {"spoken_name": "Dana", "match": "certain", "doctype": "Lead", "record": "NOT-REAL", "phone": None,
 			"email": None, "address": None, "city": None, "state": None, "pincode": None}
-		task = {"kind": "estimate", "summary": "Quote", "client": client, "lines": [line], "notes": None, "missing": [], "answer": None}
+		task = {"kind": "estimate", "summary": "Quote", "client": client, "lines": [line], "notes": None, "missing": [], "answer": None, "quotation": None}
 		result = json.dumps({"question": None, "tasks": [task]})
 		self.assertEqual(queue._complete(job["task"], job["grant"], result)["status"], "Needs Review")
 		doc = frappe.get_doc("Dictation Task", job["task"])
@@ -228,7 +228,7 @@ class TestAgent(IntegrationTestCase):
 
 	def test_mixed_dictation_lists_each_part(self):
 		job = self.job()
-		base = {"client": None, "lines": [], "notes": None, "missing": [], "answer": None}
+		base = {"client": None, "lines": [], "notes": None, "missing": [], "answer": None, "quotation": None}
 		parts = [{**base, "kind": "lead", "summary": "New lead"}, {**base, "kind": "change_record", "summary": "How do taxes work"}]
 		queue._complete(job["task"], job["grant"], json.dumps({"question": None, "tasks": parts}))
 		frappe.set_user(USER)

@@ -12,11 +12,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["kind", "summary", "client", "lines", "notes", "missing", "answer"],
+        "required": ["kind", "summary", "client", "lines", "notes", "missing", "answer", "quotation"],
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["lead", "lead_and_estimate", "estimate", "explain", "pdf", "change_record", "unsupported"]
+            "enum": ["lead", "lead_and_estimate", "estimate", "edit_quotation", "explain", "pdf", "change_record", "unsupported"]
           },
           "summary": { "type": "string" },
           "client": {
@@ -52,6 +52,16 @@
           },
           "notes": { "type": ["string", "null"] },
           "missing": { "type": "array", "items": { "type": "string" } },
+          "quotation": {
+            "type": ["object", "null"],
+            "description": "Only for kind edit_quotation",
+            "additionalProperties": false,
+            "required": ["name", "instruction"],
+            "properties": {
+              "name": { "type": "string", "description": "The exact Quotation name returned by a tool" },
+              "instruction": { "type": "string", "description": "What to do to it, in the user's own words" }
+            }
+          },
           "answer": {
             "type": ["object", "null"],
             "description": "Only for kind explain",

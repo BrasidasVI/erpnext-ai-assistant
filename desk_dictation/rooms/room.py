@@ -217,7 +217,7 @@ def apply_ai(name: str, data: dict, text: str, first: bool) -> int:
 def open_estimates():
 	"""This user's unfinished estimates that a room can be added to."""
 	rows = frappe.get_all(
-		"Quote Draft", {"owner": frappe.session.user, "status": "Open", "outcome": ("!=", "Lead only")},
+		"Quote Draft", {"owner": frappe.session.user, "status": "Open", "outcome": ("!=", "Lead only"), "updates": ("is", "not set")},
 		["name", "title", "contact_name", "party_type", "party"], order_by="modified desc", limit=20,
 	)
 	for row in rows:

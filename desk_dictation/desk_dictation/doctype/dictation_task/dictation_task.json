@@ -22,7 +22,8 @@
   "files",
   "answers",
   "model",
-  "receipt"
+  "receipt",
+  "log"
  ],
  "fields": [
   {
@@ -154,10 +155,17 @@
    "label": "Receipt",
    "options": "Store Receipt",
    "read_only": 1
+  },
+  {
+   "fieldname": "log",
+   "fieldtype": "Long Text",
+   "label": "Log",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "links": [],
- "modified": "2026-11-30 08:00:00.000000",
+ "modified": "2026-11-30 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Dictation Task",

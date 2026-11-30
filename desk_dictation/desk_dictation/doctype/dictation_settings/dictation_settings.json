@@ -24,7 +24,10 @@
   "serpapi_used",
   "receipts_section",
   "receipts_user",
-  "receipts_from"
+  "receipts_from",
+  "home_depot_store",
+  "receipts_expense",
+  "receipts_paid_with"
  ],
  "fields": [
   {
@@ -158,11 +161,31 @@
    "fieldtype": "Small Text",
    "label": "Accept emailed receipts only from",
    "description": "Addresses or domains, one per line. Blank accepts any sender"
+  },
+  {
+   "fieldname": "home_depot_store",
+   "fieldtype": "Data",
+   "label": "Home Depot Canada store number",
+   "description": "With a SerpApi key, also searches Home Depot itself for this store. Blank searches Google Shopping only"
+  },
+  {
+   "fieldname": "receipts_expense",
+   "fieldtype": "Check",
+   "label": "Make a draft expense from each confirmed receipt",
+   "default": "1",
+   "description": "A draft Purchase Invoice. Nothing is submitted"
+  },
+  {
+   "fieldname": "receipts_paid_with",
+   "fieldtype": "Link",
+   "label": "Receipts are paid with",
+   "options": "Mode of Payment",
+   "description": "Marks the expense as paid. Blank leaves it unpaid"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-30 08:00:00.000000",
+ "modified": "2026-11-30 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Dictation Settings",

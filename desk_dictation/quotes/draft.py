@@ -106,7 +106,7 @@ def view(doc) -> dict:
 	from desk_dictation.rooms.room import for_quote
 
 	out = {k: doc.get(k) for k in (
-		"name", "status", "title", "outcome", "party_type", "party", "party_confirmed", "revision", "lead", "quotation", *CONTACT,
+		"name", "status", "title", "outcome", "party_type", "party", "party_confirmed", "revision", "lead", "quotation", "updates", *CONTACT,
 	)}
 	last_edit = json.loads(doc.last_edit) if doc.last_edit else None
 	siblings = frappe.get_all(
@@ -178,6 +178,9 @@ def apply_values(doc, values: dict):
 	for field, limit in CONTACT.items():
 		if field in values:
 			doc.set(field, strip_html(str(values[field] or ""))[:limit])
+	if doc.updates:
+		# It stays the same client's quotation.
+		values = {k: v for k, v in values.items() if k == "lines"}
 	if values.get("outcome") in OUTCOMES:
 		doc.outcome = values["outcome"]
 	if "party" in values:

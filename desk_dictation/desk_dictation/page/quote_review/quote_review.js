@@ -39,6 +39,7 @@ class QuoteReview {
 	leave() {
 		clearTimeout(this.poll);
 		clearTimeout(this.price_poll);
+		clearTimeout(this.price_timer);
 		if (this.timer) this.flush();
 		this.name = null;
 	}
@@ -54,6 +55,20 @@ class QuoteReview {
 		this.page.set_indicator(__("Saving"), "orange");
 		clearTimeout(this.timer);
 		this.timer = setTimeout(() => this.flush(), 700);
+		// Prices are looked up without being asked for, once typing has stopped.
+		clearTimeout(this.price_timer);
+		this.price_timer = setTimeout(() => this.find_new(), 12000);
+	}
+
+	async find_new() {
+		const name = this.name;
+		if (!name || !this.draft || this.draft.status !== "Open" || this.draft.searching) return;
+		await this.settle();
+		const { message } = await frappe.call({ method: "desk_dictation.quotes.research.find_new", type: "POST", args: { name } }).catch(() => ({}));
+		if (this.name !== name || !message?.started) return;
+		this.draft.searching = true;
+		this.make_notices();
+		this.wait_for_prices();
 	}
 
 	// Saves run one after another, so each one sends the latest revision.
@@ -307,7 +322,9 @@ class QuoteReview {
 		}
 		const offers = Object.keys(draft.offers);
 		if (draft.searching) add({ title: __("Looking up prices…"), description: __("You can keep working."), theme: "blue" });
-		else if (draft.failed) add({ title: __("Prices were not found"), description: draft.failed, theme: "red", primary_action: { label: __("Try again"), onclick: () => this.find_prices() } });
+		else if (draft.log_task) add({ title: __("Price search finished"), description: draft.log_summary, theme: "gray", primary_action: { label: __("Details"), onclick: () => new window.__dd_my_tasks.MyTasks(document.createElement("div")).show_log({ name: draft.log_task, summary: draft.log_summary }) } });
+		if (draft.searches_left != null && draft.searches_left < 25) add({ title: __("{0} product searches left this month", [draft.searches_left]), description: draft.searches_left ? "" : __("Prices come from saved ones and the web until next month."), theme: "yellow" });
+		if (draft.failed) add({ title: __("Prices were not found"), description: draft.failed, theme: "red", primary_action: { label: __("Try again"), onclick: () => this.find_prices() } });
 		if (offers.length) {
 			add({
 				title: __("{0} price(s) found", [offers.length]),
@@ -339,7 +356,7 @@ class QuoteReview {
 		const { page, draft } = this;
 		page.clear_actions();
 		page.clear_menu();
-		page.set_title(draft.party_title || draft.contact_name || __("Review Quote"));
+		page.set_title([draft.updates, draft.party_title || draft.contact_name || __("Review Quote")].filter(Boolean).join(": "));
 		if (draft.status !== "Open") {
 			page.set_indicator(__(draft.status), draft.status === "Confirmed" ? "green" : "gray");
 			const target = draft.quotation ? ["Form", "Quotation", draft.quotation] : draft.lead && ["Form", "Lead", draft.lead];
@@ -363,7 +380,10 @@ class QuoteReview {
 	toggle() {
 		const existing = this.contact.get_value("outcome") === EXISTING;
 		const quote = this.contact.get_value("outcome") !== "Lead only";
-		for (const field of ["party_type", "party"]) this.contact.set_df_property(field, "hidden", !existing);
+		if (this.draft.updates) {
+			for (const field of ["outcome", "party_type", "party", "address", "city", "state", "pincode", "notes"]) this.contact.set_df_property(field, "hidden", 1);
+			this.body.find(".quote-review__contact").hide();
+		} else for (const field of ["party_type", "party"]) this.contact.set_df_property(field, "hidden", !existing);
 		for (const field of ["contact_name", "phone", "email"]) this.contact.set_df_property(field, "hidden", existing);
 		this.body.find(".quote-review__lines, .quote-review__total").toggle(quote);
 		const locked = this.draft.busy || this.draft.status !== "Open";
@@ -406,7 +426,7 @@ class QuoteReview {
 		const unit = offer.unit ? ` (${offer.unit})` : "";
 		texts.eq(0).text(`${money(offer.price)}${unit}: ${offer.product}`);
 		const when = frappe.datetime.str_to_user(offer.found_on);
-		const bits = [offer.store, __("found {0}", [when]), { "Store page": __("from the store's page"), "Google Shopping": __("from Google Shopping"), Receipt: __("paid, on a receipt") }[offer.source] || __("from a search result")];
+		const bits = [offer.store, __("found {0}", [when]), { "Store page": __("from the store's page"), "Google Shopping": __("from Google Shopping"), "Home Depot": __("from Home Depot's search"), Receipt: __("paid, on a receipt") }[offer.source] || __("from a search result")];
 		texts.eq(1).text(bits.join(" · "));
 		if (offer.url) $("<a target='_blank' rel='noopener'></a>").attr("href", offer.url).text(__("Open")).appendTo(texts.eq(1).append(" · "));
 		if (offer.note) $('<div class="quote-review__offer-detail"></div>').text(offer.note).appendTo(box.find(".quote-review__offer-text"));
@@ -527,7 +547,7 @@ class QuoteReview {
 			this.ask_client(result.matches);
 		} else {
 			const made = [result.lead && __("Lead {0}", [result.lead]), result.quotation && __("draft Quotation {0}", [result.quotation])];
-			frappe.show_alert({ message: __("Created {0}", [made.filter(Boolean).join(", ")]), indicator: "green" });
+			frappe.show_alert({ message: result.updated ? __("Updated {0}", [result.quotation]) : __("Created {0}", [made.filter(Boolean).join(", ")]), indicator: "green" });
 			if (result.next) return this.go(result.next);
 			frappe.set_route("Form", ...(result.quotation ? ["Quotation", result.quotation] : ["Lead", result.lead]));
 		}

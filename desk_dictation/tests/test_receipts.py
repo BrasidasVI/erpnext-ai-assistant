@@ -65,7 +65,7 @@ class TestReceipts(IntegrationTestCase):
 		for doctype in ("Dictation Task", "Found Price", "Store Receipt"):
 			frappe.db.delete(doctype)
 		settings = frappe.get_doc("Dictation Settings")
-		settings.update({"assistant_enabled": 1, "runner_token": secrets.token_urlsafe(32), "price_days": 30, "receipts_user": USER, "receipts_from": ""})
+		settings.update({"assistant_enabled": 1, "runner_token": secrets.token_urlsafe(32), "price_days": 30, "receipts_user": USER, "receipts_from": "", "receipts_expense": 0})
 		settings.save()
 		frappe.set_user(USER)
 
@@ -155,7 +155,7 @@ class TestReceipts(IntegrationTestCase):
 		entry = {"product": "2x10x8 PT Sienna", "store": "Home Depot", "price": 19.99, "currency": research._currency(), "unit": "each", "url": "https://x.ca/1"}
 		research._record(entry, line, "Google Shopping", True)
 		doc = self.read()
-		[row] = receipts.confirm(doc.name)
+		[row] = receipts.confirm(doc.name)["changes"]
 		self.assertEqual((row["paid"], row["price"]), (25.48, 19.99))
 		frappe.db.set_value("Found Price", {"source": "Receipt", "price": 25.48}, "match_key", research.match_key(line["description"]))
 		self.assertEqual(research.exact(line)["source"], "Receipt")
@@ -167,6 +167,46 @@ class TestReceipts(IntegrationTestCase):
 		self.assertTrue(alike("DECK SCREW 3IN 500PK", "Exterior deck screws, 3 in., box of 500"))
 		self.assertFalse(alike("2X10X8 PT SIENNA", "2x6x8 PT Sienna"))
 		self.assertFalse(alike("DECK SCREWS 500", "Deck screws 1000"))
+
+	def test_draft_expense(self):
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", USER).add_roles("Accounts User", "Accounts Manager", "Purchase Manager", "Purchase Master Manager")
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not frappe.db.exists("Account", {"company": company, "account_name": "DD GST"}):
+			parent = frappe.db.get_value("Account", {"company": company, "account_type": "Tax", "is_group": 1}) or frappe.db.get_value(
+				"Account", {"company": company, "root_type": "Liability", "is_group": 1, "parent_account": ("is", "set")})
+			frappe.get_doc({"doctype": "Account", "account_name": "DD GST", "company": company, "parent_account": parent, "account_type": "Tax"}).insert()
+			account = frappe.db.get_value("Account", {"company": company, "account_name": "DD GST"})
+			frappe.get_doc({"doctype": "Purchase Taxes and Charges Template", "title": "DD GST 5", "company": company, "taxes": [
+				{"charge_type": "On Net Total", "account_head": account, "rate": 5, "description": "GST", "category": "Total", "add_deduct_tax": "Add"}]}).insert()
+		frappe.db.set_single_value("Dictation Settings", "receipts_expense", 1)
+		frappe.clear_document_cache("Dictation Settings", "Dictation Settings")
+		frappe.set_user(USER)
+		data = reply(store="Sample Centre #7123", subtotal=105.73, tax=5.29, total=111.02)
+		data["lines"].append({"description": "PRO DISCOUNT", "sku": None, "qty": 1, "unit": None, "price": 0, "amount": -5, "kind": "discount"})
+		doc = self.read(data)
+		result = receipts.confirm(doc.name)
+		self.assertIsNone(result["problem"], result)
+		invoice = frappe.get_doc("Purchase Invoice", result["expense"])
+		self.assertEqual((invoice.docstatus, invoice.supplier, invoice.bill_no, round(invoice.grand_total, 2)), (0, "Sample Centre", "R1", 111.02))
+		self.assertEqual(len(frappe.get_all("File", {"attached_to_doctype": "Purchase Invoice", "attached_to_name": invoice.name})), 1)
+		self.assertEqual(receipts.confirm(doc.name)["expense"], invoice.name)
+		# A return is left to the user; prices are still saved.
+		data = reply(number="R9")
+		data["lines"][0]["kind"] = "return"
+		other = self.read(data, content=pdf([*TEXT, "other"]))
+		result = receipts.confirm(other.name)
+		self.assertIn("returned", result["problem"])
+		self.assertIsNone(result["expense"])
+
+	def test_no_permission_still_saves_prices(self):
+		frappe.db.set_single_value("Dictation Settings", "receipts_expense", 1)
+		frappe.clear_document_cache("Dictation Settings", "Dictation Settings")
+		doc = self.read(reply(store=f"Shop {secrets.token_hex(3)}", tax=0, total=110.73))
+		with patch.object(receipts, "_purchase_invoice", side_effect=frappe.PermissionError("no")):
+			result = receipts.confirm(doc.name)
+		self.assertIn("not made", result["problem"])
+		self.assertEqual(frappe.db.count("Found Price", {"receipt": doc.name}), 2)
 
 	def test_others_cannot_touch_it(self):
 		doc = self.read()
@@ -222,21 +262,49 @@ class TestShopping(IntegrationTestCase):
 		self.assertEqual([r["title"] for r in shopping.results({"shopping_results": rows})], ["PT 2x10x8"])
 		self.assertEqual(shopping.results({"error": "x"}), [])
 
-	def test_monthly_limit(self):
+	def key(self, **values):
 		settings = frappe.get_doc("Dictation Settings")
-		settings.update({"serpapi_key": "k" * 20, "serpapi_limit": 2, "serpapi_used": ""})
+		settings.update({"serpapi_key": "k" * 20, "serpapi_limit": 2, "serpapi_used": "", "home_depot_store": "", **values})
 		settings.save()
+		frappe.clear_document_cache("Dictation Settings", "Dictation Settings")
+		frappe.cache.delete_value(shopping.LEFT)
+
+	def tearDown(self):
+		self.key(serpapi_key="")
+
+	def test_monthly_limit_and_what_serpapi_says(self):
+		self.key()
 		with patch.object(shopping.requests, "get") as get:
-			get.return_value.json.return_value = {}
+			get.return_value.json.return_value = {"total_searches_left": 100, "shopping_results": []}
 			for _n in range(4):
 				shopping.search("boards")
-			self.assertEqual(get.call_count, 2)
-		frappe.db.set_single_value("Dictation Settings", "serpapi_used", "2020-01: 99")
-		self.assertTrue(shopping.available())
-		settings.reload()
-		settings.update({"serpapi_key": ""})
-		settings.save()
+			self.assertEqual(sum(call.args[0] == shopping.SERPAPI for call in get.call_args_list), 2)
+			frappe.db.set_single_value("Dictation Settings", "serpapi_used", "2020-01: 99")
+			self.assertEqual(shopping.left(), 2)  # a new month
+			frappe.cache.delete_value(shopping.LEFT)
+			get.return_value.json.return_value = {"total_searches_left": 1}
+			self.assertEqual(shopping.left(), 1)  # used elsewhere
+			shopping.search("boards")
+			self.assertFalse(shopping.available())
+		self.key(serpapi_key="")
 		self.assertFalse(shopping.available())
+
+	def test_the_same_search_costs_nothing_for_a_week(self):
+		self.key(serpapi_limit=50)
+		words = f"boards {secrets.token_hex(4)}"
+		row = {"title": "B", "source": "S", "price": "$5.00", "extracted_price": 5, "product_link": "https://g.ca/1"}
+		task = frappe.get_doc({"doctype": "Dictation Task", "status": "Processing", "kind": "Price"}).insert(ignore_permissions=True).name
+		with patch.object(shopping.requests, "get") as get:
+			get.return_value.json.return_value = {"total_searches_left": 100, "shopping_results": [row]}
+			one, two = shopping.for_task(task, words), shopping.for_task(task, words.upper())
+			self.assertEqual(sum(call.args[0] == shopping.SERPAPI for call in get.call_args_list), 1)
+		self.assertEqual((one[0]["price"], two[0]["price"]), (5, 5))
+		self.assertTrue(json.loads(frappe.db.get_value("Dictation Task", task, "log"))[1]["searched"][0]["cached"])
+
+	def test_home_depot_results(self):
+		rows = [{"title": "2x10", "brand": "PT", "price": 25.75, "currency": "CAD", "link": "https://hd.ca/1", "stock_information": {"store_stock_status": "In Stock"}},
+			{"title": "usd", "price": 5, "currency": "USD", "link": "https://hd.ca/2"}, {"title": "none", "link": "https://hd.ca/3"}]
+		self.assertEqual([(r["title"], r["stock"]) for r in shopping.home_depot_results({"products": rows})], [("PT 2x10", "In Stock")])
 
 	def test_only_public_addresses(self):
 		for url in ("http://example.com", "https://127.0.0.1/", "https://localhost/", "https://10.0.0.5/", "https://169.254.169.254/x", "https://db/", "file:///etc/passwd", "https://example.com:8443/"):

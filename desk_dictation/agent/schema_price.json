@@ -92,10 +92,10 @@
           },
           "shopping": {
             "type": [
-              "integer",
+              "string",
               "null"
             ],
-            "description": "The position, from 0, of the Google Shopping result to use, else null"
+            "description": "The id of a search_products result, else null"
           }
         }
       }

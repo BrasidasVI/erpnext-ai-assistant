@@ -75,7 +75,7 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Read From",
-   "options": "Store page\nSearch result\nGoogle Shopping\nReceipt",
+   "options": "Store page\nSearch result\nGoogle Shopping\nHome Depot\nReceipt",
    "read_only": 1
   },
   {
@@ -130,7 +130,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-30 08:00:00.000000",
+ "modified": "2026-11-30 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Found Price",

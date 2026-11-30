@@ -17,7 +17,7 @@ MAX_ANSWER = 5_000
 MAX_QUESTIONS = 10
 TASK_FIELDS = [
 	"name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "conversation", "result", "creation",
-	"files", "answers", "model",
+	"files", "answers", "model", "log",
 ]
 AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/ogg", "audio/wav"}
 
@@ -145,7 +145,7 @@ def _task_view(task) -> dict:
 			items.append({"summary": entry["summary"], "available": bool(done), "kind": entry["kind"]})
 	turn = len(json.loads(task.conversation or "[]"))
 	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation", "model")
-	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn,
+	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn, "has_log": bool(task.log), "notes": _notes(task),
 		"photos": len(pictures.of("Dictation", task.dictation)) if (task.kind or "Intake") == "Intake" else 0,
 		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]")}
 
@@ -262,3 +262,21 @@ def make_held_pdf(task: str, doctype: str, name: str):
 		files[index] = make_pdf(doctype, name, allow_unpriced=True)
 		frappe.db.set_value("Dictation Task", task, "files", json.dumps(files), update_modified=False)
 	return files[index]
+
+
+def _notes(task) -> list[str]:
+	"""Why something was not done, in the assistant's words."""
+	if task.status != "Not Available":
+		return []
+	entries = (json.loads(task.result or "{}") or {}).get("tasks", [])
+	return [e["notes"] for e in entries if e.get("notes") and e["kind"] in NOT_AVAILABLE]
+
+
+@frappe.whitelist()
+def task_log(task: str):
+	"""What was searched for, what came back and what was chosen."""
+	_require_desk_user()
+	row = frappe.db.get_value("Dictation Task", task, ["owner", "log"], as_dict=True)
+	if not row or row.owner != frappe.session.user:
+		frappe.throw(_("Not found"), frappe.DoesNotExistError)
+	return json.loads(row.log or "[]")

@@ -12,7 +12,7 @@ from frappe.utils import cint, now_datetime
 
 from desk_dictation import photos
 from desk_dictation.agent import manual, models
-from desk_dictation.quotes import research
+from desk_dictation.quotes import reopen, research
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
 from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import room as rooms
@@ -23,7 +23,7 @@ PRICE_LEASE_MINUTES = 13  # searching takes longer, and runs beside the other wo
 MAX_ATTEMPTS = 2
 HERE = Path(__file__).parent
 NOT_AVAILABLE = {"unsupported", "change_record"}
-DRAFTS = {"lead", "lead_and_estimate", "estimate"}
+DRAFTS = {"lead", "lead_and_estimate", "estimate", "edit_quotation"}
 
 FILES = {
 	"Intake": ("prompt.md", "schema.json"),
@@ -44,7 +44,11 @@ def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=No
 	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room, "receipt": receipt})
 	if owner:
 		doc.owner = owner
-	return doc.insert(ignore_permissions=True).name
+	doc.insert(ignore_permissions=True)
+	if owner and doc.owner != owner:
+		# The runner has no user, and Frappe makes whoever is asking the owner.
+		doc.db_set("owner", owner, update_modified=False)
+	return doc.name
 
 
 def _require_runner():
@@ -102,7 +106,7 @@ def _claim(prices=False):
 		"schema": _schema(kind),
 	}
 	if kind == "Price":
-		# No grant: text from the web never meets a tool that reads ERPNext.
+		# Its grant opens one tool, the product search: text from the web never meets a tool that reads ERPNext.
 		job.update(text=json.dumps(research.for_ai(row.input)), conversation=[], prompt=(HERE / FILES[kind][0]).read_text(), web=True)
 	job["kind"] = kind
 	job.update(models.choice(row.owner))
@@ -153,7 +157,9 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		seen = json.loads(checked or "[]")
 		for entry in data["prices"]:
 			entry["seen"] = entry["line"] in seen
-		count = research.complete(row.quote_draft, row.input, data["prices"])
+		count = research.complete(row.quote_draft, row.input, data["prices"], task)
+		found = json.loads(frappe.db.get_value("Quote Draft", row.quote_draft, "found") or "{}")
+		research.log_choices(task, row.input, data["prices"], found)
 		asked = len(json.loads(row.input)["lines"])
 		_update(task, status="Done", summary=f"Prices found for {count} of {asked} line(s)", result=json.dumps(data, indent=1), grant_hash=None)
 		return {"status": "Done"}
@@ -174,10 +180,11 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		research.start(row.quote_draft, row.owner)
 		return {"status": "Done"}
 	_check_records(data, row.owner)
+	reasons = reopen.check(data["tasks"], row.owner)
 	kinds = {t["kind"] for t in data["tasks"]}
 	files = json.loads(frappe.db.get_value("Dictation Task", task, "files") or "[]")
 	answers = _answers(data)
-	error = None
+	error = "; ".join(reasons)[:500] or None
 	if data["question"]:
 		status = "Needs Input"
 	elif kinds & DRAFTS:
@@ -201,6 +208,10 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 	if status == "Needs Review":
 		for name in make_drafts(task, row.dictation, row.owner, data["tasks"]):
 			research.start(name, row.owner)
+		for entry in data["tasks"]:
+			if entry["kind"] == "edit_quotation":
+				draft = reopen.make(entry["quotation"]["name"], row.owner, row.dictation, task)
+				enqueue(row.dictation, kind="Edit", quote_draft=draft, text=entry["quotation"]["instruction"][:5000], owner=row.owner)
 	elif status == "Done":
 		clear_finished()
 	return {"status": status}

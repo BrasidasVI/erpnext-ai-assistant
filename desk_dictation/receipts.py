@@ -220,7 +220,7 @@ def confirm(name: str):
 	doc = frappe.get_doc("Store Receipt", name, for_update=True)
 	doc.check_permission("write")
 	if doc.status == "Confirmed":
-		return changes(doc)
+		return {"changes": changes(doc), "expense": doc.expense, "problem": None}
 	if doc.status != "Needs Review":
 		frappe.throw(_("This receipt is not ready to confirm"))
 	if not doc.store or not doc.receipt_date:
@@ -235,9 +235,91 @@ def confirm(name: str):
 		entry = {"product": line.description, "store": doc.store, "price": line.price, "currency": research._currency(), "unit": line.unit}
 		research._record(entry, {"description": line.description}, "Receipt", True, min(paid, now_datetime()), receipt=doc.name, sku=line.sku)
 	doc.status, doc.problems = "Confirmed", None
+	problem = _expense(doc)
 	doc.save()
 	_clear_text(doc.name)
-	return changes(doc)
+	return {"changes": changes(doc), "expense": doc.expense, "problem": problem}
+
+
+def _expense(doc):
+	"""A draft Purchase Invoice. If it cannot be made, the prices are still saved and the reason is shown."""
+	settings = frappe.get_cached_doc("Dictation Settings")
+	if not settings.receipts_expense or doc.expense:
+		return None
+	if any(line.kind == "Return" for line in doc.lines):
+		return _("The receipt has returned goods, so enter the expense by hand")
+	frappe.db.savepoint("receipt_expense")
+	try:
+		invoice = _purchase_invoice(doc, settings)
+	except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError) as error:
+		frappe.db.rollback(save_point="receipt_expense")
+		frappe.clear_messages()
+		return _("The expense was not made: {0}").format(strip_html(str(error))[:200] or _("not permitted"))
+	doc.expense = invoice.name
+	if doc.total and abs(flt(invoice.grand_total) - flt(doc.total)) > 0.02:
+		return _("Check the expense: it comes to {0}, and the receipt to {1}").format(f"{invoice.grand_total:.2f}", f"{doc.total:.2f}")
+
+
+def _purchase_invoice(doc, settings):
+	from desk_dictation.quotes.draft import default_company
+
+	company = default_company()
+	invoice = frappe.new_doc("Purchase Invoice")
+	invoice.update(
+		{"supplier": _supplier(doc.store), "company": company, "set_posting_time": 1, "posting_date": doc.receipt_date, "due_date": doc.receipt_date,
+			"bill_no": doc.number or None, "bill_date": doc.receipt_date, "ignore_pricing_rule": 1, "remarks": _("From receipt {0}").format(doc.name)}
+	)
+	account = frappe.get_cached_value("Company", company, "default_expense_account")
+	for line in doc.lines:
+		if line.kind in ("Item", "Fee") and flt(line.amount) > 0:
+			uom = line.unit if line.unit and frappe.db.exists("UOM", line.unit) else "Nos"
+			qty = flt(line.qty) or 1
+			invoice.append("items", {"item_name": line.description or _("Item"), "qty": qty, "uom": uom, "stock_uom": uom, "conversion_factor": 1,
+				"rate": flt(line.amount) / qty, "expense_account": account})
+	discount = -sum(flt(line.amount) for line in doc.lines if line.kind == "Discount")
+	invoice.run_method("set_missing_values")
+	invoice.set("taxes", [])
+	invoice.taxes_and_charges = None
+	if flt(doc.tax):
+		if not (head := _tax_account(doc, company)):
+			frappe.throw(_("No purchase tax template matches the tax on the receipt"))
+		invoice.append("taxes", {"charge_type": "Actual", "account_head": head, "description": _("Tax on receipt"), "tax_amount": flt(doc.tax),
+			"category": "Total", "add_deduct_tax": "Add"})
+	if discount > 0:
+		invoice.update({"apply_discount_on": "Net Total", "discount_amount": discount})
+	if settings.receipts_paid_with:
+		paid_from = frappe.db.get_value("Mode of Payment Account", {"parent": settings.receipts_paid_with, "company": company}, "default_account")
+		if paid_from:
+			invoice.update({"is_paid": 1, "mode_of_payment": settings.receipts_paid_with, "cash_bank_account": paid_from})
+	invoice.run_method("calculate_taxes_and_totals")
+	if invoice.is_paid:
+		invoice.paid_amount = invoice.base_paid_amount = invoice.rounded_total or invoice.grand_total
+	invoice.insert()
+	for file in files(doc.name):
+		frappe.get_doc("File", file.name).create_attachment_copy("Purchase Invoice", invoice.name, ignore_permissions=True)
+	return invoice
+
+
+def _supplier(store: str) -> str:
+	# Receipts print the branch after the name.
+	name = re.sub(r"\s*#\s*\d+.*$", "", store).strip() or store
+	if found := frappe.db.get_value("Supplier", {"supplier_name": name}):
+		return found
+	supplier = frappe.new_doc("Supplier")
+	supplier.supplier_name = name
+	supplier.supplier_group = frappe.db.get_single_value("Buying Settings", "supplier_group") or frappe.db.get_value("Supplier Group", {"is_group": 0})
+	return supplier.insert().name
+
+
+def _tax_account(doc, company: str):
+	"""From the default purchase tax template, or the one whose rate is the receipt's."""
+	found = {"company": company, "disabled": 0}
+	templates = frappe.get_all("Purchase Taxes and Charges Template", found, ["name", "is_default"], order_by="is_default desc, creation")
+	rate = flt(doc.tax) / flt(doc.subtotal) * 100 if flt(doc.subtotal) else 0
+	for template in templates:
+		rows = frappe.get_all("Purchase Taxes and Charges", {"parent": template.name}, ["account_head", "rate"], order_by="idx")
+		if rows and (template.is_default or abs(sum(flt(r.rate) for r in rows) - rate) < 0.2):
+			return rows[0].account_head
 
 
 @frappe.whitelist(methods=["POST"])

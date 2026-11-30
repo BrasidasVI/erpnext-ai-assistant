@@ -10,6 +10,7 @@ from frappe.utils import add_days, add_months, cint, escape_html, flt, nowdate, 
 
 from desk_dictation import photos
 from desk_dictation.quotes import draft as drafts
+from desk_dictation.quotes import reopen
 from desk_dictation.quotes.prices import list_price
 
 
@@ -44,6 +45,13 @@ def confirm(name: str, revision: int, create_anyway: bool = False, unpriced_ok: 
 		if not unpriced_ok and (unpriced := _unpriced(lines)):
 			return {"status": "unpriced", "lines": unpriced}
 
+	if doc.updates:
+		doc.quotation = reopen.apply(doc, lines)
+		photos.to_records(doc)
+		doc.status = "Confirmed"
+		drafts.store(doc)
+		drafts.finish_task(doc)
+		return _result(doc)
 	# Normal ERPNext permissions and validation. Any error undoes the whole request.
 	if doc.outcome != "Estimate for existing client":
 		doc.lead = _make_lead(doc)
@@ -58,7 +66,7 @@ def confirm(name: str, revision: int, create_anyway: bool = False, unpriced_ok: 
 
 
 def _result(doc):
-	return {"status": "confirmed", "lead": doc.lead, "quotation": doc.quotation, "next": drafts.next_draft(doc)}
+	return {"status": "confirmed", "lead": doc.lead, "quotation": doc.quotation, "updated": bool(doc.updates), "next": drafts.next_draft(doc)}
 
 
 def _problems(doc, lines) -> list[str]:
@@ -249,16 +257,7 @@ def _make_quotation(doc, lines, address=None) -> str:
 	)
 	frappe.has_permission(quotation.quotation_to, "read", doc=quotation.party_name, throw=True)
 	for line in lines:
-		row = {"qty": line["qty"], "uom": line["uom"], "rate": flt(line["rate"])}
-		if line["item"]:
-			row["item_code"] = line["item"]
-		else:
-			row["conversion_factor"] = 1
-			row["item_name"], rest = split_name(line["description"])
-			line = {**line, "description": rest}
-		if line["description"]:
-			row["description"] = escape_html(line["description"])
-		quotation.append("items", row)
+		quotation.append("items", quotation_row(line))
 	quotation.run_method("set_missing_values")
 	if address:
 		if address.address_type == "Shipping":
@@ -266,7 +265,30 @@ def _make_quotation(doc, lines, address=None) -> str:
 		# With several addresses and none marked as primary, ERPNext would pick any of them.
 		quotation.customer_address = _billing_address(quotation) or address.name
 		quotation.run_method("set_customer_address")
-	# The rates the user reviewed win over anything filled in.
+	set_rates(quotation, lines)
+	_add_taxes(quotation)
+	quotation.run_method("calculate_taxes_and_totals")
+	quotation.insert()
+	if existing:
+		_comment(doc, quotation)
+	return quotation.name
+
+
+def quotation_row(line: dict) -> dict:
+	row = {"qty": line["qty"], "uom": line["uom"], "rate": flt(line["rate"])}
+	if line["item"]:
+		row["item_code"] = line["item"]
+	else:
+		row["conversion_factor"] = 1
+		row["item_name"], rest = split_name(line["description"])
+		line = {**line, "description": rest}
+	if line["description"]:
+		row["description"] = escape_html(line["description"])
+	return row
+
+
+def set_rates(quotation, lines: list[dict]):
+	"""The rates the user reviewed win over anything filled in."""
 	for row, line in zip(quotation.items, lines, strict=True):
 		row.rate = flt(line["rate"])
 		if not row.price_list_rate or line["manual_rate"]:
@@ -276,9 +298,3 @@ def _make_quotation(doc, lines, address=None) -> str:
 			row.description = None
 		row.discount_percentage = row.discount_amount = row.margin_rate_or_amount = 0
 	quotation.ignore_pricing_rule = 1
-	_add_taxes(quotation)
-	quotation.run_method("calculate_taxes_and_totals")
-	quotation.insert()
-	if existing:
-		_comment(doc, quotation)
-	return quotation.name

@@ -544,7 +544,11 @@ beside other work. Each price keeps its store, link, time, unit and whether it c
 the runner checks that the number was in the text it read. A found price is a cost: it is offered, with an optional
 markup, and used only when the user says so.
 
-With a SerpApi key, Google Shopping is asked first and the AI only picks from its results. A saved store page is read
+With a SerpApi key, the Price task has one ERPNext tool, `search_products`: Home Depot Canada for one store (if its
+number is set), else Google Shopping. The AI writes a short query for each line and picks a result; price, store and link
+are SerpApi's. Searches are cached a week, counted against the smaller of our limit and SerpApi's own, and logged. Quote line
+text makes bad queries: raw lines returned stair runners and car parts; short ones worked (tested 2026-11-29).
+An existing draft Quotation is reopened as a Quote Draft (`quotes/reopen.py`); Confirm updates it if it has not changed. A saved store page is read
 again by plain code (robots.txt, public addresses only, one clear price in its product data). The same price again only
 gets a new time; a different one is a new entry. Store Receipts (photo, PDF or email through ERPNext's own Email Account)
 are read by the AI, checked by arithmetic, confirmed by the user, and saved as prices paid, which win. The AI reads a

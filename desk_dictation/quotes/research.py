@@ -103,6 +103,7 @@ def start(name: str, owner: str, asked=False, store=None, only=None) -> int:
 	if doc.status != "Open" or doc.outcome == "Lead only":
 		return 0
 	found, left = json.loads(doc.found or "{}"), []
+	tried = found.setdefault("tried", {})
 	for line in unpriced(doc):
 		if only and line["id"] not in only:
 			continue
@@ -110,22 +111,23 @@ def start(name: str, owner: str, asked=False, store=None, only=None) -> int:
 		row = None if store else exact(line)
 		if row:
 			found[line["id"]] = row.name
-		elif asked or line["id"] not in found:
+		elif asked or (line["id"] not in found and tried.get(line["id"]) != match_key(line["description"])):
 			left.append(line)
-	doc.db_set("found", json.dumps(found), update_modified=False)
 	mode = settings().price_research or "Automatically"
-	if not left or mode == "Never" or (mode == "When asked" and not asked):
-		return 0
 	running = {"quote_draft": name, "kind": "Price", "status": ("in", WAITING)}
-	if not settings().assistant_enabled or not doc.dictation or frappe.db.exists("Dictation Task", running):
+	stop = mode == "Never" or (mode == "When asked" and not asked) or not settings().assistant_enabled or not doc.dictation
+	left = [] if stop or frappe.db.exists("Dictation Task", running) else left[:MAX_LINES]
+	# Looked for once, unless the words change or the user asks again.
+	tried.update({line["id"]: match_key(line["description"]) for line in left})
+	doc.db_set("found", json.dumps(found), update_modified=False)
+	if not left:
 		return 0
-	left = left[:MAX_LINES]
 	request = {"lines": [{"id": l["id"], "description": l["description"] or l["item"], "unit": l["uom"]} for l in left],
 		"store": (store or "")[:140]}
 	task = enqueue(doc.dictation, kind="Price", quote_draft=name, text=json.dumps(request), owner=owner)
 	values = {"summary": _("Looking up {0} price(s)").format(len(left))}
-	if shopping.available() or any(_old_page(line) for line in left):
-		# Not offered to the runner until the quick lookups are done.
+	if any(_old_page(line) for line in left):
+		# Not offered to the runner until those pages have been read again.
 		values["status"] = "Processing"
 		frappe.enqueue("desk_dictation.quotes.research.prepare", queue="default", task=task, enqueue_after_commit=True)
 	frappe.db.set_value("Dictation Task", task, values)
@@ -140,7 +142,7 @@ def _old_page(line: dict):
 
 
 def prepare(task: str):
-	"""Re-read saved pages and ask Google Shopping. Then the AI only has to choose, or search for what is left."""
+	"""Read saved store pages again. The AI only gets what is left."""
 	row = frappe.db.get_value("Dictation Task", task, ["status", "input", "quote_draft"], as_dict=True)
 	if not row or row.status != "Processing":
 		return
@@ -153,10 +155,7 @@ def prepare(task: str):
 				record = _record({**old, "price": price}, line, "Store page", True)
 				_offer(row.quote_draft, line["id"], record)
 				continue
-			query = f"{line['description']} {request['store']}".strip()
-			line["shopping"] = shopping.search(query)
 			left.append(line)
-			frappe.db.commit()
 		request["lines"] = left
 		values = {"input": json.dumps(request), "status": "Queued"}
 		if not left:
@@ -205,7 +204,7 @@ def for_ai(request: str) -> dict:
 			for r in saved
 		]
 	stores = data.pop("store") or conf.price_stores or "Home Depot Canada (homedepot.ca)"
-	return {**data, "stores": stores, "area": conf.price_area or "Canada", "currency": _currency(), "today": str(now_datetime())[:10]}
+	return {**data, "stores": stores, "area": conf.price_area or "Canada", "currency": _currency(), "searches_left": shopping.left(), "today": str(now_datetime())[:10]}
 
 
 def _currency():
@@ -213,7 +212,7 @@ def _currency():
 	return (company and frappe.get_cached_value("Company", company, "default_currency")) or "CAD"
 
 
-def complete(name: str, request: str, prices: list[dict]) -> int:
+def complete(name: str, request: str, prices: list[dict], task: str) -> int:
 	"""Save what was found. Returns how many lines got a price."""
 	doc = frappe.get_doc("Quote Draft", name, for_update=True)
 	asked = {line["id"]: line for line in json.loads(request)["lines"]}
@@ -229,11 +228,9 @@ def complete(name: str, request: str, prices: list[dict]) -> int:
 			continue
 		if entry["shopping"] is not None:
 			# Only the choice is the AI's: the price, store and link are as Google listed them.
-			listed = line.get("shopping") or []
-			if 0 <= entry["shopping"] < len(listed):
-				row = listed[entry["shopping"]]
+			if row := shopping.picked(task, entry["shopping"]):
 				chosen = {**row, "product": row["title"], "url": row["link"], "currency": currency, "unit": entry["unit"], "note": entry["note"]}
-				found[line["id"]], count = _record(chosen, line, "Google Shopping", True), count + 1
+				found[line["id"]], count = _record(chosen, line, row["source"], True), count + 1
 			continue
 		price, url = flt(entry["price"]), str(entry["url"] or "")
 		parts = urlsplit(url)
@@ -244,6 +241,18 @@ def complete(name: str, request: str, prices: list[dict]) -> int:
 		count += 1
 	doc.db_set("found", json.dumps(found), update_modified=False)
 	return count
+
+
+def log_choices(task: str, request: str, prices: list[dict], found: dict):
+	"""Adds what was decided for each line to the log, so it can be read later."""
+	asked = {line["id"]: line["description"] for line in json.loads(request)["lines"]}
+	log = json.loads(frappe.db.get_value("Dictation Task", task, "log") or "[]")
+	rows = [
+		{"line": asked[e["line"]], "found": bool(found.get(e["line"])), "price": e["price"], "store": e["store"],
+			"how": "saved price" if e["record"] else "product search" if e["shopping"] else e["source"] or "", "note": (e["note"] or "")[:500]}
+		for e in prices if e["line"] in asked
+	]
+	frappe.db.set_value("Dictation Task", task, "log", json.dumps([*log, {"at": str(now_datetime())[:19], "choices": rows}]), update_modified=False)
 
 
 def for_view(doc, lines: list[dict]) -> dict:
@@ -265,7 +274,8 @@ EACH = {"each", "ea", "nos", "unit", "piece", "pc", "board", "length"}
 
 
 def _same_unit(one: str, two: str) -> bool:
-	one, two = one.lower().strip(), two.lower().strip()
+	# "each (2x6x8 ft)" is each.
+	one, two = one.lower().split("(")[0].strip(), two.lower().strip()
 	return one == two or (one in EACH and two in EACH) or two in one.split()
 
 
@@ -274,7 +284,10 @@ def state(doc) -> dict:
 		"Dictation Task", {"quote_draft": doc.name, "kind": "Price"}, ["name", "status", "summary", "error"],
 		order_by="creation desc", as_dict=True,
 	)
-	return {"searching": bool(task and task.status in WAITING), "failed": task.error if task and task.status == "Failed" else None}
+	done = task and task.status == "Done"
+	return {"searching": bool(task and task.status in WAITING), "failed": task.error if task and task.status == "Failed" else None,
+		"searches_left": shopping.left() if shopping._key() else None,
+		"log_task": task.name if done else None, "log_summary": task.summary if done else None}
 
 
 def use(doc, line_ids: list[str]) -> list[str]:
@@ -294,6 +307,13 @@ def find(name: str):
 	drafts.load(name)
 	count = start(name, frappe.session.user, asked=True)
 	return {**drafts.view(drafts.load(name)), "started": count}
+
+
+@frappe.whitelist(methods=["POST"])
+def find_new(name: str):
+	"""Lines were typed, and nothing has been typed for a while."""
+	drafts.load(name)
+	return {"started": start(name, frappe.session.user)}
 
 
 @frappe.whitelist(methods=["POST"])

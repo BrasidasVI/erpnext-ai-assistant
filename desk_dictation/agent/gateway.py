@@ -17,6 +17,7 @@ from werkzeug.wrappers import Response
 from desk_dictation import photos
 from desk_dictation.agent import manual
 from desk_dictation.files import make_pdf
+from desk_dictation.quotes import shopping
 
 PROTOCOL = "2025-11-25"
 READ_TOOLS = ("search_doctypes", "get_doctype_schema", "list_documents", "get_document", "count_documents")
@@ -60,6 +61,19 @@ GET_PHOTO = {
 	"inputSchema": {
 		"type": "object", "properties": {"number": {"type": "integer", "minimum": 1}},
 		"required": ["number"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+SEARCH_PRODUCTS = {
+	"name": "search_products",
+	"description": "Search stores for a product and its price. Use a short product name with its size, as you would type it "
+	"into a store's search box.",
+	"inputSchema": {
+		"type": "object", "properties": {
+			"query": {"type": "string", "maxLength": 120},
+			"other_stores": {"type": "boolean", "description": "Search many stores instead of the usual one"},
+		},
+		"required": ["query"], "additionalProperties": False,
 	},
 	"annotations": {"readOnlyHint": True},
 }
@@ -138,6 +152,8 @@ def _listed(task) -> list:
 
 
 def _extra(task) -> dict:
+	if task.kind == "Price":
+		return {"search_products": SEARCH_PRODUCTS} if shopping.available() else {}
 	tools = dict(INTAKE_TOOLS) if (task.kind or "Intake") == "Intake" else {}
 	if photos.for_task(task) or task.kind == "Receipt":
 		tools["get_photo"] = GET_PHOTO
@@ -152,8 +168,14 @@ def _tools() -> dict:
 
 def call_tool(task, name, arguments) -> dict:
 	tools = _tools()
-	if task.kind == "Price" or (task.kind == "Receipt" and name != "get_photo"):
+	if {"Price": "search_products", "Receipt": "get_photo"}.get(task.kind, name) != name:
 		return _error("This tool is not available")
+	if task.kind == "Price":
+		if not shopping.available():
+			return _error("No searches are left this month. Use the web.")
+		if not isinstance(arguments, dict):
+			return _error("Invalid arguments")
+		return _text(shopping.for_task(task.name, arguments.get("query"), bool(arguments.get("other_stores"))))
 	if name != "get_screen_context" and name not in tools and name not in _extra(task):
 		return _error("This tool is not available")
 	if not isinstance(arguments, dict):

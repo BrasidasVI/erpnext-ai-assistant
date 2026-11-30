@@ -44,6 +44,11 @@ under **Setup > Found Prices** with their date and link, and are used again for 
 **Not priced** lists lines without a price, because the client would see 0.00. Go back and add the price, or
 go ahead anyway. The same check comes up when the Quotation is submitted and when a PDF is made from a draft.
 
+To change a draft Quotation that already exists, or find its prices, say so: "find prices for the Morgan Hill quotation". It
+opens for review, and **Confirm** updates that Quotation. A submitted one cannot be changed here.
+
+Under **Recently done**, **Details** shows what was searched for a price, what came back and why it was or was not used.
+
 ## Build estimate
 
 1. Tap **Build estimate** in the AI Assistant box and choose a room.
@@ -67,7 +72,7 @@ to the AI company. It never takes prices, quantities or measurements from them.
 
 Tap **Add receipt** in My Tasks and take a photo or choose a PDF. Use one receipt at a time, with all its pages. Emailed
 receipts arrive by themselves once email is set up. Under **Receipts to check**, compare the lines with the picture, correct
-anything, and tap **Confirm**. **Check These** lists sums that do not add up and possible copies. The prices paid are saved
+anything, and tap **Confirm**. A draft expense (Purchase Invoice) is made too; nothing is submitted. **Check These** lists sums that do not add up and possible copies. The prices paid are saved
 under **Setup > Found Prices** and are preferred over prices from the web. The receipt shows web prices and draft quotations
 that differ.
 

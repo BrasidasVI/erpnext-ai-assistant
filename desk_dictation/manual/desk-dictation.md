@@ -13,6 +13,12 @@ If there is no connection, the recording stays on this device until it is transc
 
 Say who and what: "Quote for Jordan Lee, twenty deck boards". If a record is open, "this" means that record.
 
+## Choose the AI model
+
+Tap the model name at the bottom of the AI Assistant box. A stronger model or higher effort is slower and uses more of the
+plan. It applies to what you send next. My Tasks shows the model used under **Recently done**. "AI worker is not running"
+means requests wait until it is started.
+
 ## My Tasks
 
 Tap **My Tasks** in the AI Assistant box. It lists questions to answer, rooms and quotes to review, finished

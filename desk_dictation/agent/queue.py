@@ -11,7 +11,7 @@ import jsonschema
 from frappe.utils import now_datetime
 
 from desk_dictation import photos
-from desk_dictation.agent import manual
+from desk_dictation.agent import manual, models
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
 from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import room as rooms
@@ -56,8 +56,10 @@ def _require_runner():
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def claim():
+def claim(offer: str | None = None):
 	_require_runner()
+	if offer:
+		models.heard_from(offer)
 	return _claim()
 
 
@@ -66,7 +68,7 @@ def _claim():
 
 	now = now_datetime()
 	rows = frappe.db.sql(
-		"""select name, dictation, attempts, kind, quote_draft, room, input, conversation from `tabDictation Task`
+		"""select name, owner, dictation, attempts, kind, quote_draft, room, input, conversation from `tabDictation Task`
 		where status = 'Queued' or (status = 'Processing' and grant_expires < %s)
 		order by creation limit 1 for update skip locked""",
 		now,
@@ -95,6 +97,7 @@ def _claim():
 		"prompt": (HERE / FILES[kind][0]).read_text() + rules.for_prompt(),
 		"schema": _schema(kind),
 	}
+	job.update(models.choice(row.owner))
 	job["photos"] = len(photos.for_task(row))
 	if kind == "Edit":
 		job["draft"] = draft_for_ai(row.quote_draft)
@@ -104,8 +107,10 @@ def _claim():
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def complete(task: str, grant: str, result: str | None = None, error: str | None = None):
+def complete(task: str, grant: str, result: str | None = None, error: str | None = None, model: str | None = None):
 	_require_runner()
+	if model and frappe.db.get_value("Dictation Task", task, "status") == "Processing":
+		frappe.db.set_value("Dictation Task", task, "model", str(model)[:140], update_modified=False)
 	return _complete(task, grant, result, error)
 
 

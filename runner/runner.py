@@ -22,6 +22,21 @@ SITE = os.environ.get("ERP_SITE", "")
 TOKEN = os.environ.get("RUNNER_TOKEN", "")
 PROVIDER = os.environ.get("RUNNER_PROVIDER", "claude")
 MODEL = os.environ.get("RUNNER_MODEL", "sonnet" if PROVIDER == "claude" else "")
+EFFORT = os.environ.get("RUNNER_EFFORT", "medium")
+# What people can pick from. RUNNER_MODELS="id=Label,id=Label" replaces the list.
+MODELS = {
+	"claude": [("opus", "Opus", ""), ("sonnet", "Sonnet", ""), ("haiku", "Haiku", ""), ("fable", "Fable", "May need usage credits")],
+	"codex": [("", "Default", "")],
+}.get(PROVIDER, [])
+if os.environ.get("RUNNER_MODELS"):
+	MODELS = [(*m.split("=", 1), "") if "=" in m else (m, m, "") for m in os.environ["RUNNER_MODELS"].split(",")]
+EFFORTS = ["low", "medium", "high", "xhigh"] + (["max"] if PROVIDER == "claude" else [])
+EFFORT_LABELS = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high", "max": "Max"}
+OFFER = json.dumps({
+	"provider": PROVIDER, "model": MODEL, "effort": EFFORT,
+	"models": [{"id": i, "label": label, "note": note} for i, label, note in MODELS],
+	"efforts": [{"id": e, "label": EFFORT_LABELS[e]} for e in EFFORTS],
+})
 TIMEOUT = 240  # under the server's 6-minute lease
 MCP_URL = f"{URL}/api/method/desk_dictation.agent.gateway.mcp"
 
@@ -42,6 +57,12 @@ def post(method: str, data: dict) -> dict:
 	)
 	with urllib.request.urlopen(request, timeout=30) as response:
 		return json.load(response).get("message") or {}
+
+
+def picked(job: dict) -> tuple[str, str]:
+	"""Only what this runner offers reaches the command line."""
+	model = job.get("model") if job.get("model") in [m[0] for m in MODELS] else MODEL
+	return model, job.get("effort") if job.get("effort") in EFFORTS else EFFORT
 
 
 def clean_env(**extra) -> dict:
@@ -70,9 +91,10 @@ def claude(job: dict, prompt: str, folder: str) -> dict:
 	config = Path(folder, "mcp.json")  # a file, so the grant is not in the process list
 	config.write_text(json.dumps({"mcpServers": {"erp": server}}))
 	config.chmod(0o600)
+	model, effort = picked(job)
 	out = run(
 		[
-			"claude", "-p", "--model", MODEL, "--output-format", "json",
+			"claude", "-p", "--model", model, "--effort", effort, "--output-format", "json",
 			"--restricted", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
 			"--tools", "", "--strict-mcp-config", "--mcp-config", str(config),
 			"--allowedTools", "mcp__erp", "--permission-mode", "dontAsk",
@@ -84,6 +106,8 @@ def claude(job: dict, prompt: str, folder: str) -> dict:
 	reply = json.loads(out)
 	if reply.get("is_error") or not reply.get("structured_output"):
 		raise CliError("The AI returned no result.")
+	used = reply.get("modelUsage") or {}
+	job["used"] = max(used, key=lambda m: used[m].get("outputTokens", 0), default=model) + f", {EFFORT_LABELS[effort]}"
 	return reply["structured_output"]
 
 
@@ -96,12 +120,15 @@ def codex(job: dict, prompt: str, folder: str) -> dict:
 	config.append(
 		"mcp_servers.erp.env_http_headers={%s}" % ",".join(f'"{k}"="{v}"' for k, v in grants.items())
 	)
+	model, effort = picked(job)
+	config.append(f'model_reasoning_effort="{effort}"')
+	job["used"] = f"{model or 'default'}, {EFFORT_LABELS[effort]}"
 	run(
 		[
 			"codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
 			"--ignore-user-config", "--output-schema", str(schema), "-o", str(last),
 			*[part for c in config for part in ("-c", c)],
-			*(["-m", MODEL] if MODEL else []), "-",
+			*(["-m", model] if model else []), "-",
 		],
 		job["prompt"] + "\n\n" + prompt, folder, clean_env(DICTATION_GRANT=job["grant"], ERP_SITE=SITE),
 	)
@@ -125,7 +152,9 @@ def work(job: dict):
 			reply["error"] = str(error)
 		except (ValueError, OSError, KeyError):
 			reply["error"] = "The AI returned something unreadable."
-	print(job["task"], post("complete", reply).get("status"), f"{time.time() - started:.0f}s", flush=True)
+	if job.get("used"):
+		reply["model"] = job["used"]
+	print(job["task"], post("complete", reply).get("status"), job.get("used") or "", f"{time.time() - started:.0f}s", flush=True)
 
 
 def main():
@@ -135,7 +164,7 @@ def main():
 		sys.exit("RUNNER_PROVIDER must be claude or codex")
 	while True:
 		try:
-			job = post("claim", {})
+			job = post("claim", {"offer": OFFER})
 			if job:
 				work(job)
 				continue

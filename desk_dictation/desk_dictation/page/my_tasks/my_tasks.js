@@ -98,7 +98,7 @@ class MyTasks {
 		const made = task.files.filter((f) => !f.held);
 		return {
 			title: task.summary || __("Request"),
-			detail: [...made.map((f) => f.file_name), frappe.datetime.str_to_user(task.creation)].join(" · "),
+			detail: [...made.map((f) => f.file_name), frappe.datetime.str_to_user(task.creation), ...(task.model ? [task.model] : [])].join(" · "),
 			bodies: task.answers.map(window.__dd_files.answer_body),
 			actions: made.flatMap((f) => window.__dd_files.file_actions(task, f)),
 		};

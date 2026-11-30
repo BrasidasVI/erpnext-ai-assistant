@@ -18,8 +18,9 @@
 	const newId = () =>
 		Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-	async function call(method, body) {
-		const response = await fetch(`/api/method/desk_dictation.api.${method}`, {
+	const call = (method, body) => call_method(`api.${method}`, body);
+	async function call_method(method, body) {
+		const response = await fetch(`/api/method/desk_dictation.${method}`, {
 			method: "POST",
 			headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json" },
 			body,
@@ -63,7 +64,11 @@
 				<div class="dd-result" hidden></div>
 				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences" placeholder="${__("Dictate or type")}"></textarea>
 				<div class="dd-photos dd-waiting-photos" hidden></div>
-				<div class="dd-status" role="status"></div>
+				<div class="dd-foot">
+					<div class="dd-status" role="status"></div>
+					${button_html("chevron-down", __("Model"), "dd-model", { variant: "ghost", size: "sm", attrs: { "aria-expanded": "false" } })}
+				</div>
+				<div class="dd-models" hidden></div>
 				<div class="dd-actions">
 					${button_html("mic", __("Record"), "dd-record")}
 					${button_html("camera", __("Photos"), "dd-add-photos")}
@@ -150,6 +155,11 @@
 			button.setAttribute("aria-label", button.title);
 			set_face(button, on_open_face());
 			layout();
+			if (open) load_models();
+			else {
+				model_box.hidden = true;
+				model_button.setAttribute("aria-expanded", "false");
+			}
 			if (open) {
 				// What "this" means is decided when the box opens.
 				const form = frappe.get_route?.()[0] === "Form" ? window.cur_frm : null;
@@ -199,6 +209,70 @@
 			root.classList.toggle("dd-recording", Boolean(recording));
 		}
 		const say = (message) => (status.textContent = message);
+
+		// Which AI model works on what is sent. The list comes from the AI worker.
+		const model_button = $(".dd-model");
+		const model_box = $(".dd-models");
+		let ai = null;
+		function show_models() {
+			const label = (list, id) => ai[list].find((o) => o.id === id)?.label;
+			model_button.hidden = !ai?.enabled;
+			if (!ai?.enabled) return (model_box.hidden = true);
+			const chosen = [label("models", ai.model), label("efforts", ai.effort)].filter(Boolean).join(" · ");
+			model_button.querySelector(".es-button__label").textContent = ai.online ? chosen || __("Model") : __("AI worker is not running");
+			model_box.replaceChildren();
+			for (const [field, list, heading] of [["model", "models", __("Model")], ["effort", "efforts", __("Effort")]]) {
+				if (!ai[list].length) continue;
+				const group = document.createElement("div");
+				group.setAttribute("role", "radiogroup");
+				group.setAttribute("aria-label", heading);
+				const title = document.createElement("div");
+				title.className = "dd-models-title";
+				title.textContent = heading;
+				group.append(title);
+				for (const option of ai[list]) {
+					const row = document.createElement("button");
+					Object.assign(row, { type: "button", className: "dd-models-row" });
+					row.setAttribute("role", "radio");
+					row.setAttribute("aria-checked", String(option.id === ai[field]));
+					const name = document.createElement("span");
+					name.textContent = option.label;
+					const note = document.createElement("small");
+					note.textContent = option.note || "";
+					row.append(name, note);
+					if (option.id === ai[field]) row.insertAdjacentHTML("beforeend", frappe.utils.icon("check", "sm", "", "", "", true));
+					row.addEventListener("click", async () => {
+						const before = ai[field];
+						ai[field] = option.id;
+						show_models();
+						try {
+							ai = await call_method("agent.models.choose", new URLSearchParams({ field, value: option.id }));
+						} catch (error) {
+							ai[field] = before;
+							say(error.message);
+						}
+						show_models();
+					});
+					group.append(row);
+				}
+				model_box.append(group);
+			}
+			layout();
+		}
+		async function load_models() {
+			try {
+				const response = await fetch("/api/method/desk_dictation.agent.models.options", { headers: { Accept: "application/json" } });
+				if (response.ok) ai = (await response.json()).message;
+			} catch { /* offline: keep what is shown */ }
+			show_models();
+		}
+		model_button.addEventListener("click", () => {
+			model_box.hidden = !model_box.hidden;
+			model_button.setAttribute("aria-expanded", String(!model_box.hidden));
+			if (!model_box.hidden) text.blur();
+			load_models();
+		});
+		model_button.hidden = true;
 
 		// PDFs and answers that are ready, until the next dictation.
 		function show_result(tasks = []) {

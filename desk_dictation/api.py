@@ -17,7 +17,7 @@ MAX_ANSWER = 5_000
 MAX_QUESTIONS = 10
 TASK_FIELDS = [
 	"name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "conversation", "result", "creation",
-	"files", "answers",
+	"files", "answers", "model",
 ]
 AUDIO_TYPES = {"audio/webm", "audio/mp4", "audio/ogg", "audio/wav"}
 
@@ -143,7 +143,7 @@ def _task_view(task) -> dict:
 			done = entry["kind"] not in NOT_AVAILABLE and (entry["kind"] != "pdf" or task.files)
 			items.append({"summary": entry["summary"], "available": bool(done), "kind": entry["kind"]})
 	turn = len(json.loads(task.conversation or "[]"))
-	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation")
+	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation", "model")
 	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn,
 		"photos": len(pictures.of("Dictation", task.dictation)) if (task.kind or "Intake") == "Intake" else 0,
 		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]")}

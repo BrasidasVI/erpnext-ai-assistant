@@ -2,8 +2,8 @@
 
 Status: the dictation box, recorder, local speech server and Send are built (local only, not hosted). The headless step
 (Phase 2) works with the Claude CLI for testing. Quote review (Phase 5) creates leads and
-draft quotations after Confirm. Nothing else is written to ERPNext business records.
-Last updated: 2026-11-29
+draft quotations after Confirm. Other records are changed as described under Phase 9. What is left is in [TODO.md](../TODO.md).
+Last updated: 2026-11-30
 
 ## Goal
 
@@ -575,14 +575,37 @@ Records and reports are links, dropped if the user cannot open them.
 Chat: a task can follow another one of the same user. The AI gets the earlier questions as it reworded them, answers and
 records made, at most 8 turns; what was said is still deleted.
 
-Next, in order: changes to records with review and undo; files and saved instructions; memory and document search;
-scheduled runs, which may change records unattended. Never: Python, system structure, users, permissions, secrets, public
-chat. Sending, deleting, submitting and payments need his tap.
+Never: Python, system structure, users, permissions, secrets, public chat. Sending, deleting, submitting and payments need
+his tap.
 
-### Parent and child lines (not built)
+### Changes to records (Phase 9, step 3)
 
-ERPNext's Product Bundle is one level, needs catalog Items, and lists the parts in a Quotation's Packed Items; a BOM is for
-manufacturing and multi-level. Quotation lines themselves have no parent. Dictated lines have no Item, so grouping would be ours.
+Built (`changes.py`). The AI returns proposed changes; it has no write tool. The server checks each one against a list of
+record types and field kinds, as the user, and saves it with ERPNext's own validation. `check_change` lets the AI check one
+first. A record must have been read in the same task and not changed since. Before and after come from the saved record.
+
+| Saved at once, with undo | Waits for a tap | Never |
+|---|---|---|
+| Fields, rows and comments on up to 5 draft records | New records; orders, invoices, item prices; a number he did not say; removing a row; after reading a file; when a Notification or Webhook would send something | Submit, cancel, delete, send, payment (prepared only); submitted records; users, permissions, settings |
+
+Undo restores each value that is still what the assistant set. A created record is deleted only if untouched. The review bar
+walks through changes on their own pages: Back, Undo, Next, Finish all, Done.
+
+### Files, instructions, memory, document search (Phase 9, steps 4 and 5)
+
+Built. Files sent with a request: PDF, Word, Excel, CSV, text, read on the server with Flow's extraction (OCR for scanned
+pages). Files attached to records are indexed (Document Text) and found by keyword, each checked for permission when read.
+Memory is one fact per record, sent with every request but not with web lookups or receipts. Saved Instructions are listed
+and read when they apply. Both are per user, editable, and made only when asked.
+
+### Scheduled runs (next)
+
+They may change records unattended. See TODO.md.
+
+### What a material is for
+
+A line's description ends with it: "2x10x8 pressure-treated lumber - stair stringers". Left out of price searches. Parent and
+child lines were considered and dropped: ERPNext's Product Bundle needs catalog Items, and Quotation lines have no parent.
 
 ### Phase 9: actions on existing records
 

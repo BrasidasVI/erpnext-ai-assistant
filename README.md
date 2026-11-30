@@ -1,7 +1,7 @@
 # Desk Dictation
 
 A custom Frappe app that adds voice dictation to ERPNext. In the app it is called **AI Assistant**. Record or type, review, Send. An
-optional assistant works out the task and prepares leads and quotes. Nothing is created until you Confirm. See [plans/voice-assistant.md](plans/voice-assistant.md). Finished
+optional assistant works out the task and prepares leads and quotes. Nothing is created until you Confirm. See [plans/voice-assistant.md](plans/voice-assistant.md) and [TODO.md](TODO.md). Finished
 plans move to `plans/completed/`.
 
 ## Local test site
@@ -32,8 +32,9 @@ Use made-up data only. The Administrator password is in `dev/.env`.
 ## Assistant (testing)
 
 `dev/runner.sh` works out sent dictations with the Claude CLI under your own login. It reads through a
-gateway that can only read and make PDFs, and puts results in **My Tasks**, where its questions are answered. Leads and quotes open in **Review
+gateway that can only read and make PDFs (it proposes changes, the server makes them), and puts results in **My Tasks**, where its questions are answered. Leads and quotes open in **Review
 Quote**; Confirm creates them as the signed-in user. Quotations stay drafts.
+Small changes to existing records are saved by the server as the signed-in user, listed, and can be undone; others wait for a tap.
 `RUNNER_PROVIDER=codex` uses Codex; that path has not been run with a signed-in account.
 
 ## Manual

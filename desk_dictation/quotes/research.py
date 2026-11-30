@@ -92,7 +92,13 @@ def offers(doc) -> dict:
 
 def unpriced(doc) -> list[dict]:
 	lines = priced_lines(doc)
-	return [line for line in lines if line["rate"] is None and (line["description"] or line["item"])]
+	return [{**line, "description": material(line["description"])} for line in lines if line["rate"] is None and (line["description"] or line["item"])]
+
+
+def material(description: str) -> str:
+	"""The product without what it is used for: "2x10x8 lumber - stair stringers" is priced as the lumber."""
+	product, dash, use = (description or "").rpartition(" - ")
+	return product if dash and not re.search(r"\d", use) and len(words(product)) > 1 else description or ""
 
 
 def start(name: str, owner: str, asked=False, store=None, only=None) -> int:

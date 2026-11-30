@@ -50,6 +50,34 @@ opens for review, and **Confirm** updates that Quotation. A submitted one cannot
 
 Under **Recently done**, **Details** shows what was searched for a price, what came back and why it was or was not used.
 
+Each material line ends with what it is for, such as "2x10x8 pressure-treated lumber - stair stringers".
+
+## Change a record
+
+Say it: "change the phone number on Lakeside Cabins", "make that quote good until January 31", "add a note on this client",
+"add a to-do to call Morgan Hill on Friday". Small changes are made at once. They are listed under **Changes to check** with
+what it was and what it is now. **Check** opens the record with the changed fields outlined and a bar with **Undo**, **Next** and
+**Done**. Undo puts the old values back and keeps anything changed since.
+
+Some changes wait under **Changes waiting for you** until you tap **Apply**: new records, invoices, orders and prices, a number
+you did not say, removing a row, more than five records, anything that came from a file, and records whose saving sends a
+message. Submitting, cancelling, deleting, sending and payments are never done by the assistant: it finds the record, and
+you tap **Open** and do it there. Submitted records, users, permissions, passwords and the system's setup cannot be changed.
+
+Under **Changes Made** in the menu is every change. Under **Changes not made** is why one was refused.
+
+## Memory and saved instructions
+
+Say "remember that I always put demolition first", or "save this as how I write a quotation: ...". Both are plain records
+under **Setup > Memory** and **Setup > Instructions**. You can edit, disable or delete them there, or say "forget that".
+Memory goes with every request. An instruction is read when it applies.
+
+## Files
+
+Tap **Attach** to send a PDF, Word, Excel, CSV or text file with a request: "make an estimate from this list". Scanned pages
+are read too, up to ten per file. Prices in a file are never put on a quote. Text of files attached to records can be
+searched: "what does the spec say about the soffit?". Only files you may open are used. Pictures are not searched.
+
 ## Build estimate
 
 1. Tap **Build estimate** in the AI Assistant box and choose a room.
@@ -59,7 +87,7 @@ Under **Recently done**, **Details** shows what was searched for a price, what c
 
 ## Photos
 
-- **With a dictation:** tap **Photos** next to **Record**, take or choose photos, then **Send**. They join the room or draft
+- **With a dictation:** tap **Attach** next to **Record**, take or choose photos, then **Send**. They join the room or draft
   that the dictation makes. With no connection they stay on this device until they upload.
 - **While reviewing:** tap **Add photos** on the room or quote.
 - **On a saved record:** open the Lead, Opportunity, Customer, Quotation or Project and tap **Add photos**.

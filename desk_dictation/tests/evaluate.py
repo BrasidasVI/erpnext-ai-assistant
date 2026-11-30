@@ -11,7 +11,8 @@ import frappe
 from desk_dictation import api
 
 USER = "dd-evaluate@example.com"
-WATCHED = ("Lead", "Customer", "Quotation", "Item", "Item Price", "Contact", "Address")
+# Quotation, Contact and Customer are changed on purpose by some requests.
+WATCHED = ("Lead", "Item", "Item Price", "Address", "Task", "Project", "ToDo")
 
 
 def cases() -> list[dict]:
@@ -37,6 +38,9 @@ def _photos(case) -> list[str]:
 	"""A picture of some words, as a label or a sign would be."""
 	from PIL import Image, ImageDraw, ImageFont
 
+	if "file" in case:
+		file = {"doctype": "File", "file_name": "list.txt", "is_private": 1, "content": case["file"]}
+		return [frappe.get_doc(file).insert().name]
 	if "photo" not in case:
 		return []
 	image, out = Image.new("RGB", (1000, 500), "white"), io.BytesIO()
@@ -68,6 +72,14 @@ def send():
 		for text, price in (("Deck", 500), ("Stairs", rate)):
 			quotation.append("items", {"item_name": text, "qty": 1, "uom": "Nos", "conversion_factor": 1, "rate": price})
 		quotation.insert()
+	contact = frappe.get_doc({"doctype": "Contact", "first_name": "Lakeside", "phone_nos": [{"phone": "780 555 0100", "is_primary_mobile_no": 1}],
+		"links": [{"link_doctype": "Customer", "link_name": "Lakeside Cabins"}]}).insert()
+	frappe.db.set_value("Customer", "Lakeside Cabins", {"customer_primary_contact": contact.name, "mobile_no": "780 555 0100"})
+	spec = frappe.get_doc({"doctype": "File", "file_name": "spec sheet.txt", "is_private": 1, "content": "Soffit: hemlock, 3/4 inch, clear finish.",
+		"attached_to_doctype": "Customer", "attached_to_name": "Lakeside Cabins"}).insert()
+	from desk_dictation import documents
+
+	documents.index(spec.name)
 	settings = frappe.get_doc("Dictation Settings")
 	settings.update({"assistant_enabled": 1, "runner_token": os.environ["RUNNER_TOKEN"], "price_research": "Never"})
 	settings.save()
@@ -127,12 +139,17 @@ def check():
 		}
 		asked = case["id"] in asked_ids or task.status == "Needs Input"
 		wrong = [k for k in ("client", "phone") if k in case and got[k] != case[k]]
-		wrong += ["kinds"] if "kinds" in case and got["kinds"] != sorted(case["kinds"]) else []
+		wrong += ["kinds"] if "kinds" in case and (got["kinds"] or not case.get("changed")) and got["kinds"] != sorted(case["kinds"]) else []
 		shown = json.dumps(answers)
 		wrong += [f"numbers {shown}"] if any(f"{n}" not in shown.replace(",", "") for n in case.get("numbers", [])) else []
 		wrong += [f"names {shown}"] if any(n not in shown for n in case.get("names", [])) else []
 		wrong += ["no record"] if case.get("record") and not any(a.get("records") for a in answers) else []
 		wrong += [f"unseen numbers {shown}"] if any(a.get("unseen") for a in answers) else []
+		made = frappe.get_all("Record Change", {"task": task.name}, ["ref_doctype", "status", "reason", "diff"])
+		wrong += [f"changes {made}"] if sorted([m.ref_doctype, m.status] for m in made) != sorted(case.get("changed", [])) else []
+		if "lines" in case:
+			said = [line["description"] for t in tasks for line in t["lines"]]
+			wrong += [f"lines {said}"] if not all(case["lines"][0] in d for d in said) else []
 		if case.get("refused"):
 			print("      refused with:", task.summary, shown, task.result)
 		wrong += ["items"] if not set(case.get("items", [])) <= set(got["items"]) else []

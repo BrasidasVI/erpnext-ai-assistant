@@ -37,7 +37,7 @@ class MyTasks {
 		this.timer = setTimeout(() => this.load(), working ? 3000 : 20000);
 	}
 
-	show({ receipts, held, tasks, drafts, rooms, partly, done }) {
+	show({ changes, receipts, held, tasks, drafts, rooms, partly, done }) {
 		this.body.empty();
 		const of = (...statuses) => tasks.filter((t) => statuses.includes(t.status));
 		this.section(__("Questions for you"), of("Needs Input"), (t) => ({
@@ -60,6 +60,20 @@ class MyTasks {
 				...(task.status === "Done" ? [this.dismiss(task)] : []),
 			],
 		}));
+		const change_rows = (list) => list.map((c) => ({ change: c }));
+		const change_card = ({ change }) => ({
+			title: change.title,
+			bodies: [window.__dd_changes.body(change)],
+			actions: window.__dd_changes.actions(change, (what) => what !== "left" && this.load()),
+		});
+		const applied = changes.filter((c) => c.status === "Applied");
+		this.section(__("Changes waiting for you"), change_rows(changes.filter((c) => c.status === "Waiting")), change_card);
+		this.section(__("Changes to check"), change_rows(applied), change_card);
+		if (applied.length > 1) {
+			const all = frappe.ui.button({ label: __("Check all {0}", [applied.length]), onclick: () => window.__dd_changes.review(applied) });
+			$(all).css("justify-self", "start").appendTo(this.body.children().last());
+		}
+		this.section(__("Changes not made"), change_rows(changes.filter((c) => c.status === "Failed")), change_card);
 		this.section(__("Receipts to check"), receipts, (r) => ({
 			title: r.status === "Not a Receipt" ? __("Not a receipt") : [r.store || __("Unknown store"), r.total ? format_currency(r.total) : ""].filter(Boolean).join(" · "),
 			detail: r.problems ? r.problems.split("\n").join(" · ") : frappe.datetime.str_to_user(r.receipt_date || r.creation),
@@ -121,9 +135,10 @@ class MyTasks {
 		return {
 			title: task.summary || __("Request"),
 			detail: [...made.map((f) => f.file_name), frappe.datetime.str_to_user(task.creation), ...(task.model ? [task.model] : [])].join(" · "),
-			bodies: task.answers.map(window.__dd_files.answer_body),
+			bodies: [...task.answers.map(window.__dd_files.answer_body), ...task.changes.filter((c) => !["Waiting", "Applied", "Failed"].includes(c.status)).map(window.__dd_changes.body)],
 			actions: [
 				...made.flatMap((f) => window.__dd_files.file_actions(task, f)),
+				...task.changes.filter((c) => c.status === "Checked").flatMap((c) => window.__dd_changes.actions(c, (what) => what !== "left" && this.load())),
 				...(task.answers.length ? [{ label: __("Follow up"), variant: "ghost", onclick: () => {
 					window.__dd_my_tasks.close();
 					window.desk_dictation?.resume(task);

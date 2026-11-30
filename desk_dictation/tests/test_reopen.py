@@ -49,7 +49,7 @@ class TestReopen(IntegrationTestCase):
 		client = {"spoken_name": None, "match": "none", "doctype": None, "record": None, "phone": None, "email": None, "address": None,
 			"city": None, "state": None, "pincode": None}
 		entry = {"kind": "edit_quotation", "summary": "Price it", "client": client, "lines": [], "notes": None, "missing": [], "answer": None,
-			"quotation": {"name": name or self.quotation, "instruction": "Find prices"}}
+			"quotation": {"name": name or self.quotation, "instruction": "Find prices"}, "change": None, "memory": None}
 		frappe.set_user("Guest")
 		status = queue._complete(job["task"], job["grant"], json.dumps({"question": None, "tasks": [entry]}))["status"]
 		frappe.set_user(user)
@@ -78,6 +78,31 @@ class TestReopen(IntegrationTestCase):
 		doc = frappe.get_doc("Quotation", self.quotation)
 		self.assertEqual([(r.item_name, r.qty, r.rate) for r in doc.items], [("Deck", 2, 500), ("Stairs, 3 steps", 2, 120), ("Paint", 1, 40)])
 		self.assertEqual((doc.party_name, doc.docstatus, doc.net_total), (self.lead, 0, 1280))
+
+	def test_a_request_is_not_handed_back_and_forth(self):
+		self.ask()
+		for expected in ("Done", "Not Available"):
+			frappe.set_user("Guest")
+			job = queue._claim()
+			self.assertEqual(job["kind"], "Edit")
+			reply = {"changes": [], "other_request": "Make it valid for a month", "question": None, "find_prices": False, "price_lines": [], "price_store": None}
+			self.assertEqual(queue._complete(job["task"], job["grant"], json.dumps(reply))["status"], expected)
+			if expected == "Done":
+				# The other assistant sends it straight back.
+				job = queue._claim()
+				client = {"spoken_name": None, "match": "none", "doctype": None, "record": None, "phone": None, "email": None, "address": None,
+					"city": None, "state": None, "pincode": None}
+				entry = {"kind": "edit_quotation", "summary": "x", "client": client, "lines": [], "notes": None, "missing": [], "answer": None,
+					"quotation": {"name": self.quotation, "instruction": "Make it valid for a month"}, "change": None, "memory": None}
+				queue._complete(job["task"], job["grant"], json.dumps({"question": None, "tasks": [entry]}))
+		self.assertEqual(queue._claim(), {})
+
+	def test_one_dictation_cannot_make_endless_tasks(self):
+		frappe.set_user(USER)
+		name = api.send(secrets.token_hex(8), "x")["name"]
+		for _i in range(queue.MAX_TASKS - 1):
+			queue.enqueue(name)
+		self.assertRaises(frappe.ValidationError, queue.enqueue, name)
 
 	def test_asking_again_opens_the_same_review(self):
 		_status, one, _task = self.ask()

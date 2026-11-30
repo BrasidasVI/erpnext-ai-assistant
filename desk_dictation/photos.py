@@ -1,4 +1,4 @@
-"""Photos. ERPNext's own upload and File records hold them; this only moves them along with the work.
+"""Photos and files. ERPNext's own upload and File records hold them; this only moves them along with the work.
 
 On the tablet -> a private File -> the dictation, room or quote draft -> the Lead or client and the Quotation.
 The copies share one file on disk. The AI sees a smaller copy of the ones sent with its own task.
@@ -14,6 +14,7 @@ from frappe import _
 
 MAX_PHOTOS = 50
 TYPES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif")
+DOCUMENTS = (".pdf", ".docx", ".xlsx", ".csv", ".tsv", ".txt", ".md")
 FIELDS = ["name", "file_name", "file_url"]
 DRAFTS = ("Quote Draft", "Room Walkthrough")
 # Where a Lead's or Opportunity's photos follow it when ERPNext makes the next record.
@@ -28,12 +29,16 @@ def _is_photo(name: str) -> bool:
 	return Path(name or "").suffix.lower() in TYPES
 
 
+def _is_ours(name: str) -> bool:
+	return Path(name or "").suffix.lower() in (*TYPES, *DOCUMENTS)
+
+
 def of(doctype: str, names) -> list[dict]:
 	names = [names] if isinstance(names, str) else list(names)
 	if not names:
 		return []
 	found = {"attached_to_doctype": doctype, "attached_to_name": ("in", names)}
-	return [f for f in frappe.get_all("File", found, FIELDS, order_by="creation") if _is_photo(f.file_name)]
+	return [f for f in frappe.get_all("File", found, FIELDS, order_by="creation") if _is_ours(f.file_name)]
 
 
 def claim(uploads: list, doctype: str, name: str):
@@ -45,7 +50,7 @@ def claim(uploads: list, doctype: str, name: str):
 			"File", {"name": str(upload), "owner": frappe.session.user},
 			["name", "is_private", "attached_to_doctype", "attached_to_name", "file_name"], as_dict=True, for_update=True,
 		)
-		if not file or not file.is_private or not _is_photo(file.file_name):
+		if not file or not file.is_private or not _is_ours(file.file_name):
 			frappe.throw(_("A photo is missing. Add it again."))
 		if file.attached_to_doctype:
 			if (file.attached_to_doctype, file.attached_to_name) == (doctype, name):
@@ -121,13 +126,17 @@ AI_SIDE = 1024
 
 
 def for_task(task) -> list[dict]:
+	return [f for f in sent_with(task) if _is_photo(f["file_name"])][:MAX_AI]
+
+
+def sent_with(task) -> list[dict]:
 	"""What came with this task, and nothing else."""
 	where = {
 		"Intake": ("Dictation", task.dictation),
 		"Edit": ("Quote Draft", task.quote_draft),
 		"Room": ("Room Walkthrough", task.room),
 	}.get(task.kind or "Intake")
-	return of(*where)[:MAX_AI] if where and where[1] else []
+	return of(*where) if where and where[1] else []
 
 
 def small_copy(file: str, side=AI_SIDE) -> str:

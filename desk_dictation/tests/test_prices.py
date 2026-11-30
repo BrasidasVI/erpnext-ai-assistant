@@ -56,7 +56,7 @@ class TestPrices(IntegrationTestCase):
 		sent = api.send(secrets.token_hex(8), "a quote")
 		job = queue._claim()
 		lines = [{"description": t, "qty": 1, "unit": "Nos", "item": None} for t in texts or ("2x10 x 8 pressure treated lumber",)]
-		reply = {"question": None, "tasks": [{**entry(lines=lines), "answer": None, "quotation": None}]}
+		reply = {"question": None, "tasks": [{**entry(lines=lines), "answer": None, "quotation": None, "change": None, "memory": None}]}
 		for field in ("city", "state", "pincode"):
 			reply["tasks"][0]["client"].setdefault(field, None)
 		frappe.set_user("Guest")  # as the runner is

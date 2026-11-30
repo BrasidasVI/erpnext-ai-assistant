@@ -12,7 +12,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["kind", "summary", "client", "lines", "notes", "missing", "answer", "quotation"],
+        "required": ["kind", "summary", "client", "lines", "notes", "missing", "answer", "quotation", "change", "memory"],
         "properties": {
           "kind": {
             "type": "string",
@@ -25,6 +25,9 @@
               "data",
               "pdf",
               "change_record",
+              "prepare",
+              "remember",
+              "forget",
               "unsupported"
             ]
           },
@@ -130,6 +133,75 @@
                   }
                 }
               }
+            }
+          },
+          "change": {
+            "type": ["object", "null"],
+            "description": "Only for kinds change_record and prepare",
+            "additionalProperties": false,
+            "required": ["action", "doctype", "name", "values", "rows", "comment"],
+            "properties": {
+              "action": { "type": "string", "enum": ["update", "create", "comment", "prepare"] },
+              "doctype": { "type": "string" },
+              "name": {
+                "type": ["string", "null"],
+                "description": "The exact name returned by a tool. null for create"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["field", "value"],
+                  "properties": {
+                    "field": { "type": "string" },
+                    "value": { "type": ["string", "null"], "description": "null empties it" }
+                  }
+                }
+              },
+              "rows": {
+                "type": "array",
+                "description": "Changes to a list inside the record",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["table", "row", "remove", "values"],
+                  "properties": {
+                    "table": { "type": "string", "description": "The list's fieldname" },
+                    "row": { "type": ["string", "null"], "description": "The row's name, null for a new row" },
+                    "remove": { "type": "boolean" },
+                    "values": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["field", "value"],
+                        "properties": {
+                          "field": { "type": "string" },
+                          "value": { "type": ["string", "null"], "description": "null empties it" }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "comment": { "type": ["string", "null"], "description": "Only for action comment" }
+            }
+          },
+          "memory": {
+            "type": ["object", "null"],
+            "description": "Only for kinds remember and forget",
+            "additionalProperties": false,
+            "required": ["store", "name", "title", "when_to_use", "text"],
+            "properties": {
+              "store": { "type": "string", "enum": ["memory", "instruction"] },
+              "name": {
+                "type": ["string", "null"],
+                "description": "The id of the one to replace or forget, null for a new one"
+              },
+              "title": { "type": ["string", "null"] },
+              "when_to_use": { "type": ["string", "null"] },
+              "text": { "type": ["string", "null"] }
             }
           }
         }

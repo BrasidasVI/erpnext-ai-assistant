@@ -106,7 +106,7 @@ class TestPhotos(IntegrationTestCase):
 		self.assertEqual(len(photos.of("Quote Draft", name)), 2)
 
 	def test_only_own_unused_private_photos_can_be_attached(self):
-		mine, public, text = self.upload(), self.upload(private=0), self.upload(name="notes.txt")
+		mine, public, text = self.upload(), self.upload(private=0), self.upload(name="notes.zip")
 		used = self.upload()
 		self.send(used)
 		frappe.set_user(OTHER)

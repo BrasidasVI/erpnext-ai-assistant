@@ -86,7 +86,7 @@
 				frappe.route_options = r.filters;
 				window.__dd_my_tasks.go("query-report", r.name);
 			}]),
-			...(answer.records || []).slice(0, 8).map((r) => [`${__(r.doctype)} ${r.title || r.name}`, () => window.__dd_my_tasks.go("Form", r.doctype, r.name)]),
+			...(answer.records || []).slice(0, 8).map((r) => [`${__(r.doctype)} ${r.title || r.name}`, () => (r.url ? window.open(r.url, "_blank") : window.__dd_my_tasks.go("Form", r.doctype, r.name))]),
 		];
 		if (links.length) {
 			const row = text("div", "dd-answer-links", "");

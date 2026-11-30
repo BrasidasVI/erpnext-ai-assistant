@@ -1,0 +1,118 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-30 16:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "status",
+  "title",
+  "action",
+  "ref_doctype",
+  "ref_name",
+  "reason",
+  "proposal",
+  "diff",
+  "seen_modified",
+  "saved_modified",
+  "task"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Waiting\nApplied\nChecked\nUndone\nDiscarded\nFailed",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "label": "Action",
+   "options": "update\ncreate\ncomment\nprepare",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "ref_doctype",
+   "fieldtype": "Data",
+   "label": "Record Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ref_name",
+   "fieldtype": "Data",
+   "label": "Record",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "proposal",
+   "fieldtype": "Code",
+   "label": "Proposal",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff",
+   "fieldtype": "Code",
+   "label": "What Changed",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "seen_modified",
+   "fieldtype": "Data",
+   "label": "Read As Of",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "saved_modified",
+   "fieldtype": "Data",
+   "label": "Saved As Of",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "task",
+   "fieldtype": "Link",
+   "label": "Task",
+   "options": "Dictation Task",
+   "search_index": 1,
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-30 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Desk Dictation",
+ "name": "Record Change",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "if_owner": 1,
+   "read": 1,
+   "role": "Desk User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0,
+ "title_field": "title"
+}

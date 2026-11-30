@@ -202,6 +202,8 @@ def work(job: dict):
 		prompt = "Earlier turns of this chat:\n<history>\n" + json.dumps(job["history"]) + "\n</history>\n" + prompt
 	if job.get("photos"):
 		prompt += f"\nPhotos sent with it: {job['photos']}. See them with get_photo, numbered from 1."
+	if job.get("files"):
+		prompt += "\nFiles sent with it, to read with read_file, numbered from 1: " + json.dumps(job["files"])
 	for turn in job.get("conversation") or []:
 		prompt += f"\nYou asked:\n<question>\n{turn['question']}\n</question>\nThey answered:\n<answer>\n{turn['answer']}\n</answer>"
 	started, reply = time.time(), {"task": job["task"], "grant": job["grant"]}

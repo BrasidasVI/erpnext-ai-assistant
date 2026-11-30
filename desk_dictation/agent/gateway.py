@@ -9,12 +9,13 @@ import hashlib
 import json
 
 import frappe
+import jsonschema
 from frappe.permissions import SYSTEM_USER_ROLE
 from frappe.utils import now_datetime
 from frappe.utils.response import json_handler
 from werkzeug.wrappers import Response
 
-from desk_dictation import photos
+from desk_dictation import changes, documents, memory, photos
 from desk_dictation.agent import data, manual
 from desk_dictation.files import make_pdf
 from desk_dictation.quotes import shopping
@@ -77,8 +78,57 @@ SEARCH_PRODUCTS = {
 	},
 	"annotations": {"readOnlyHint": True},
 }
+READ_FILE = {
+	"name": "read_file",
+	"description": "Read the text of a file the user sent with this request: PDF, Word, Excel, CSV or text. Long ones come in parts.",
+	"inputSchema": {
+		"type": "object", "properties": {"number": {"type": "integer", "minimum": 1}, "part": {"type": "integer", "minimum": 1}},
+		"required": ["number"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+SEARCH_DOCUMENTS = {
+	"name": "search_documents",
+	"description": "Search the text of files attached to records, such as plans, specifications, supplier price lists and contracts.",
+	"inputSchema": {
+		"type": "object", "properties": {"query": {"type": "string", "maxLength": 200}},
+		"required": ["query"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+READ_DOCUMENT = {
+	"name": "read_document",
+	"description": "Read one file found with search_documents. Long ones come in parts.",
+	"inputSchema": {
+		"type": "object", "properties": {"document": {"type": "string"}, "part": {"type": "integer", "minimum": 1}},
+		"required": ["document"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+READ_INSTRUCTION = {
+	"name": "read_instruction",
+	"description": "Read one of the user's saved instructions, by the id in square brackets.",
+	"inputSchema": {
+		"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
+}
+CHECK_CHANGE = {
+	"name": "check_change",
+	"description": "Check a change before you return it. Saves nothing. Read the record with get_document first.",
+	"inputSchema": {
+		"type": "object", "additionalProperties": False, "required": ["action", "doctype"],
+		"properties": {
+			"action": {"type": "string", "enum": ["update", "create", "comment"]}, "doctype": {"type": "string"},
+			"name": {"type": ["string", "null"]}, "values": changes.VALUES, "comment": {"type": ["string", "null"]},
+			"rows": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["table", "row", "remove", "values"],
+				"properties": {"table": {"type": "string"}, "row": {"type": ["string", "null"]}, "remove": {"type": "boolean"}, "values": changes.VALUES}}},
+		},
+	},
+	"annotations": {"readOnlyHint": True},
+}
 # Questions and PDFs are asked for in a new dictation.
-INTAKE_TOOLS = {t["name"]: t for t in (SEARCH_MANUAL, READ_MANUAL, MAKE_PDF)} | data.TOOLS
+INTAKE_TOOLS = {t["name"]: t for t in (SEARCH_MANUAL, READ_MANUAL, MAKE_PDF, SEARCH_DOCUMENTS, READ_DOCUMENT, CHECK_CHANGE)} | data.TOOLS
 MAX_PDFS = 5
 MAX_LIST = 50
 MAX_REPLY = 60_000
@@ -140,7 +190,7 @@ def _task_for_grant(grant: str):
 	return frappe.db.get_value(
 		"Dictation Task",
 		{"grant_hash": hash_grant(grant), "status": "Processing", "grant_expires": (">", now_datetime())},
-		["name", "owner", "dictation", "kind", "quote_draft", "room", "receipt", "input", "conversation", "follows"],
+		["name", "owner", "dictation", "kind", "quote_draft", "room", "receipt", "input", "conversation", "follows", "passes"],
 		as_dict=True,
 	)
 
@@ -155,6 +205,10 @@ def _extra(task) -> dict:
 	if task.kind == "Price":
 		return {"search_products": SEARCH_PRODUCTS} if shopping.available() else {}
 	tools = dict(INTAKE_TOOLS) if (task.kind or "Intake") == "Intake" else {}
+	if task.kind != "Receipt":
+		tools["read_instruction"] = READ_INSTRUCTION
+		if documents.for_task(task):
+			tools["read_file"] = READ_FILE
 	if photos.for_task(task) or task.kind == "Receipt":
 		tools["get_photo"] = GET_PHOTO
 	return tools
@@ -208,12 +262,19 @@ def call_tool(task, name, arguments) -> dict:
 			elif name == "read_manual":
 				page = manual.read(str(arguments.get("page") or ""))
 				result = _text(page) if page else _error("No such page")
+			elif name in EXTRA_READS:
+				result = EXTRA_READS[name](task, arguments)
 			elif name in data.TOOLS:
 				result = _text(data.call(name, arguments))
 			else:
 				_check(name, arguments)
 				result = _run(tools[name], arguments)
-	except Refused as error:
+				if name in ("get_document", "list_documents") and not result["isError"]:
+					rows = [arguments] if name == "get_document" else json.loads(result["content"][0]["text"]).get("documents", [])
+					for row in rows:
+						if row.get("name"):
+							changes.saw(task.name, arguments.get("doctype"), str(row["name"]))
+	except (Refused, changes.Refused, ValueError) as error:
 		result = _error(str(error))
 	except frappe.PermissionError:
 		result = _error("Not permitted")
@@ -254,6 +315,47 @@ def _make_pdf(task, arguments) -> dict:
 	if done.get("held"):
 		return _text({"status": "held", "why": "These lines have no price. The user is asked whether to go ahead.", "lines": done["held"]})
 	return _text({"status": "made", "file_name": done["file_name"], "attached_to": [doctype, name]})
+
+
+def _read_file(task, arguments):
+	found, number = documents.for_task(task), arguments.get("number")
+	if not isinstance(number, int) or not 1 <= number <= len(found):
+		raise Refused("No such file")
+	changes.read_file(task.name)
+	return _text({"file_name": found[number - 1].file_name, **documents.part(documents.text_of(found[number - 1].name), arguments.get("part"))})
+
+
+def _read_document(task, arguments):
+	changes.read_file(task.name)
+	page = documents.read(arguments.get("document"), arguments.get("part"))
+	return _text(page) if page else _error("No such document")
+
+
+def _search_documents(task, arguments):
+	changes.read_file(task.name)
+	return _text(documents.search(str(arguments.get("query") or "")[:200]))
+
+
+def _read_instruction(task, arguments):
+	found = memory.read(task.owner, arguments.get("id"))
+	return _text(found) if found else _error("No such instruction")
+
+
+def _check_change(task, arguments):
+	change = {"name": None, "values": [], "rows": [], "comment": None, **arguments}
+	shape = {**CHECK_CHANGE["inputSchema"], "required": ["action", "doctype", "values", "rows"]}
+	try:
+		jsonschema.validate(change, shape)
+	except jsonschema.ValidationError as error:
+		raise Refused(f"Invalid change: {error.message[:200]}") from None
+	changes.check(change, task.name)
+	return _text({"ok": True})
+
+
+EXTRA_READS = {
+	"read_file": _read_file, "read_document": _read_document, "search_documents": _search_documents, "read_instruction": _read_instruction,
+	"check_change": _check_change,
+}
 
 
 def _photo(task, number) -> dict:

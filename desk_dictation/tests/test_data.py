@@ -71,7 +71,7 @@ class TestData(IntegrationTestCase):
 
 	def answer(self, job, **answer):
 		task = {"kind": "data", "summary": "Quoted total", "client": None, "lines": [], "notes": None, "missing": [],
-			"quotation": None, "answer": {**ANSWER, **answer}}
+			"quotation": None, "change": None, "memory": None, "answer": {**ANSWER, **answer}}
 		queue._complete(job["task"], job["grant"], json.dumps({"question": None, "tasks": [task]}))
 		doc = frappe.get_doc("Dictation Task", job["task"])
 		return doc, json.loads(doc.answers or "[]")

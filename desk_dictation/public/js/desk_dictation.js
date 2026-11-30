@@ -74,7 +74,7 @@
 				<div class="dd-models" hidden></div>
 				<div class="dd-actions">
 					${button_html("mic", __("Record"), "dd-record")}
-					${button_html("camera", __("Photos"), "dd-add-photos")}
+					${button_html("paperclip", __("Attach"), "dd-add-photos", { title: __("Photos or files") })}
 					${button_html("refresh-cw", __("Try again"), "dd-retry")}
 					${button_html("", __("Clear"), "dd-clear", { variant: "ghost" })}
 					${button_html("", __("Answer later"), "dd-later", { variant: "ghost" })}
@@ -108,7 +108,7 @@
 			const visible = view ? view.height : innerHeight;
 			const bottom = Math.min(Math.max(place.bottom, 8), visible - root.offsetHeight - 8);
 			root.dataset.side = place.side;
-			const bar = document.querySelector("frappe-mobile-nav.desk-mobile-nav")?.offsetHeight || 0;
+			const bar = document.querySelector(".dd-review-bar")?.offsetHeight || document.querySelector("frappe-mobile-nav.desk-mobile-nav")?.offsetHeight || 0;
 			// Stay inside the page: clear of the sidebar and the phone tab bar.
 			const main = document.querySelector(".main-section")?.getBoundingClientRect();
 			root.style.left = place.side === "left" ? `${Math.max(16, (main?.left || 0) + 16)}px` : "";
@@ -327,7 +327,13 @@
 					const after = (what) => (what === "left" ? toggle_box() : show_chat());
 					for (const action of window.__dd_files.file_actions(task, file, after)) frappe.ui.button({ size: "sm", ...action }).appendTo(row);
 				}
-				if (!task.answers.length && !task.files.length) add("dd-answer-note", __(task.status));
+				for (const change of task.changes) {
+					result_box.append(window.__dd_changes.body(change));
+					const row = add("dd-answer-links", "");
+					const after = (what) => (what === "left" ? toggle_box() : show_chat());
+					for (const action of window.__dd_changes.actions(change, after)) frappe.ui.button({ size: "sm", ...action }).appendTo(row);
+				}
+				if (!task.answers.length && !task.files.length && !task.changes.length) add("dd-answer-note", __(task.status));
 			}
 			if (pending && chat.length) newest = add("dd-asked dd-pending", pending);
 			result_box.hidden = $(".dd-chat-head").hidden = !result_box.children.length || Boolean(asking);
@@ -416,7 +422,7 @@
 			const waiting = rec.waiting(DRAFT());
 			if (waiting && !window.confirm(__("Delete the recording that is not transcribed yet?"))) return;
 			const pictures = photos.of(DRAFT()).length;
-			if (pictures && !window.confirm(__("Remove {0} photo(s) too?", [pictures]))) return;
+			if (pictures && !window.confirm(__("Remove {0} photo(s) or file(s) too?", [pictures]))) return;
 			rec.clear(DRAFT());
 			photos.clear(DRAFT());
 			text.value = "";
@@ -506,8 +512,8 @@
 				following = null;
 				pending = "";
 				const tasks = result?.tasks || [];
-				const with_result = tasks.filter((t) => t.files.length || t.answers.length);
-				// A chat starts with an answer or a PDF, and then takes in what follows.
+				const with_result = tasks.filter((t) => t.files.length || t.answers.length || t.changes.length);
+				// A chat starts with an answer, a PDF or a change, and then takes in what follows.
 				const turns = chat.length ? tasks.filter((t) => t.kind === "Intake" && !["Queued", "Processing", "Needs Input"].includes(t.status)) : with_result;
 				if (turns.length) set_chat([...chat.filter((c) => !turns.some((t) => t.name === c.name)), ...turns]);
 				else show_chat();
@@ -532,7 +538,10 @@
 					say(message);
 					review.hidden = false;
 				} else if (failed_task) say(__("Not done: {0}", [failed_task.error]));
-				else if (ready && !not_available) say(tasks.some((t) => t.files.some((f) => f.held)) ? __("Check before the PDF is made") : __("Ready"));
+				else if (ready && !not_available && tasks.some((t) => t.changes.length)) {
+					const is = (status) => tasks.some((t) => t.changes.some((c) => c.status === status));
+					say(is("Failed") ? __("Not done. See why above.") : is("Waiting") ? __("Waiting for you to check it") : __("Change made. Check it above."));
+				} else if (ready && !not_available) say(tasks.some((t) => t.files.some((f) => f.held)) ? __("Check before the PDF is made") : __("Ready"));
 				else if (tasks.length) say(__("Saved. Not available yet: {0}", [tasks.flatMap((t) => t.items).find((i) => !i.available)?.summary || tasks[0].summary]));
 				else say(__("Still waiting. It is saved."));
 			}, 1500);
@@ -645,9 +654,9 @@
 				show_photos();
 				const left = photos.waiting(DRAFT());
 				if (!asking && !rec.state.recording && !rec.waiting(DRAFT()) && !busy) {
-					if (left && photos.state.error) say(`${__("{0} photo(s) not uploaded yet.", [left])} ${__("They are kept on this device.")}`);
-					else if (left) say(__("Uploading {0} photo(s)…", [left]));
-					else if (photos.bad(DRAFT())) say(__("Remove the photo that could not be uploaded: {0}", [photos.of(DRAFT()).find((r) => r.problem).problem]));
+					if (left && photos.state.error) say(`${__("{0} file(s) not uploaded yet.", [left])} ${__("They are kept on this device.")}`);
+					else if (left) say(__("Uploading {0} file(s)…", [left]));
+					else if (photos.bad(DRAFT())) say(__("Remove the file that could not be uploaded: {0}", [photos.of(DRAFT()).find((r) => r.problem).problem]));
 					else if (photo_said) say("");
 					photo_said = Boolean(left);
 				}
@@ -657,7 +666,7 @@
 		});
 		add_photos.addEventListener("click", async () => {
 			const draft_key = DRAFT();
-			const files = await window.__dd_photos.pick();
+			const files = await window.__dd_photos.pick("image/*,.pdf,.docx,.xlsx,.csv,.tsv,.txt,.md");
 			if (files.length) photos.add(draft_key, files);
 		});
 		rec.recover();

@@ -16,7 +16,7 @@ def _asset(path: str) -> str:
 	return f"/assets/desk_dictation/{path}?v={int((_public / path).stat().st_mtime)}"
 
 
-app_include_js = [_asset(f"js/{name}.js") for name in ("files", "photos", "my_tasks", "recorder", "estimate", "desk_dictation")]
+app_include_js = [_asset(f"js/{name}.js") for name in ("files", "changes", "photos", "my_tasks", "recorder", "estimate", "desk_dictation")]
 app_include_css = [_asset("css/desk_dictation.css"), _asset("css/my_tasks.css")]
 
 doctype_js = {
@@ -24,6 +24,7 @@ doctype_js = {
 	**{doctype: "public/js/form_photos.js" for doctype in ("Lead", "Opportunity", "Customer", "Project")},
 }
 doc_events = {
+	"File": {"after_insert": "desk_dictation.documents.on_file", "on_trash": "desk_dictation.documents.on_file"},
 	"Quotation": {
 		"before_submit": "desk_dictation.files.before_submit_quotation",
 		"after_insert": "desk_dictation.photos.carry_over",
@@ -46,6 +47,6 @@ before_uninstall = "desk_dictation.agent.setup.before_uninstall"
 
 # Once a day, and every five minutes for receipts that were emailed.
 scheduler_events = {
-	"daily": ["desk_dictation.retention.clear_finished"],
+	"daily": ["desk_dictation.retention.clear_finished", "desk_dictation.documents.catch_up"],
 	"cron": {"*/5 * * * *": ["desk_dictation.receipts.pick_up"]},
 }

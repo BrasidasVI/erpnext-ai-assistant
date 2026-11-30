@@ -13,7 +13,7 @@ OTHER = "dd-files-other@example.com"
 
 
 def reply(*tasks, question=None):
-	base = {"summary": "x", "client": None, "lines": [], "notes": None, "missing": [], "answer": None, "quotation": None}
+	base = {"summary": "x", "client": None, "lines": [], "notes": None, "missing": [], "answer": None, "quotation": None, "change": None, "memory": None}
 	return json.dumps({"question": question, "tasks": [{**base, **t} for t in tasks]})
 
 

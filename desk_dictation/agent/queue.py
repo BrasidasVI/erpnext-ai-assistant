@@ -8,9 +8,10 @@ from pathlib import Path
 
 import frappe
 import jsonschema
-from frappe.utils import cint, now_datetime
+from frappe import _
+from frappe.utils import add_to_date, cint, now_datetime
 
-from desk_dictation import photos
+from desk_dictation import changes, documents, memory, photos
 from desk_dictation.agent import data as facts
 from desk_dictation.agent import manual, models
 from desk_dictation.quotes import reopen, research
@@ -22,8 +23,11 @@ from desk_dictation.rooms import rules
 LEASE_MINUTES = 6
 PRICE_LEASE_MINUTES = 13  # searching takes longer, and runs beside the other work
 MAX_ATTEMPTS = 2
+MAX_PASSES = 1  # how often one assistant may hand a request on to the other
+MAX_TASKS = 40  # from one dictation, whatever goes wrong
 HERE = Path(__file__).parent
-NOT_AVAILABLE = {"unsupported", "change_record"}
+NOT_AVAILABLE = {"unsupported"}
+CHANGES = {"change_record", "prepare", "remember", "forget"}
 DRAFTS = {"lead", "lead_and_estimate", "estimate", "edit_quotation"}
 
 FILES = {
@@ -40,9 +44,11 @@ def _schema(kind: str) -> dict:
 	return json.loads((HERE / FILES[kind][1]).read_text())
 
 
-def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None, receipt=None, follows=None) -> str:
+def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None, receipt=None, follows=None, passes=0) -> str:
+	if frappe.db.count("Dictation Task", {"dictation": dictation, "creation": (">", add_to_date(None, hours=-1))}) >= MAX_TASKS and dictation:
+		frappe.throw("Too many tasks from one request")
 	doc = frappe.new_doc("Dictation Task")
-	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room, "receipt": receipt, "follows": follows})
+	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room, "receipt": receipt, "follows": follows, "passes": passes})
 	if follows:
 		doc.chat = frappe.db.get_value("Dictation Task", follows, "chat") or follows
 	if owner:
@@ -79,7 +85,7 @@ def _claim(prices=False):
 
 	now = now_datetime()
 	rows = frappe.db.sql(
-		"""select name, owner, dictation, attempts, kind, quote_draft, room, receipt, input, conversation, follows from `tabDictation Task`
+		"""select name, owner, dictation, attempts, kind, quote_draft, room, receipt, input, conversation, follows, passes from `tabDictation Task`
 		where (status = 'Queued' or (status = 'Processing' and grant_expires < %s))
 		and (ifnull(kind, '') = 'Price') = %s order by creation limit 1 for update skip locked""",
 		(now, int(prices)),
@@ -105,7 +111,7 @@ def _claim(prices=False):
 		"grant": grant,
 		"text": row.input or frappe.db.get_value("Dictation", row.dictation, "text"),
 		"conversation": json.loads(row.conversation or "[]"),
-		"prompt": (HERE / FILES[kind][0]).read_text() + rules.for_prompt(),
+		"prompt": (HERE / FILES[kind][0]).read_text() + rules.for_prompt() + memory.for_prompt(row.owner),
 		"schema": _schema(kind),
 	}
 	if kind == "Price":
@@ -114,10 +120,11 @@ def _claim(prices=False):
 	job["kind"] = kind
 	job.update(models.choice(row.owner))
 	job["photos"] = len(photos.for_task(row))
+	job["files"] = [f.file_name for f in documents.for_task(row)]
 	if kind == "Receipt":
 		from desk_dictation import receipts
 
-		job.update(prompt=(HERE / FILES[kind][0]).read_text(), photos=len(receipts.images(row.receipt)))
+		job.update(prompt=(HERE / FILES[kind][0]).read_text(), photos=len(receipts.images(row.receipt)), files=[])
 	if kind == "Intake":
 		job["context"] = facts.context(row.owner)
 	if kind == "Intake" and row.follows:
@@ -192,6 +199,10 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 	files = json.loads(frappe.db.get_value("Dictation Task", task, "files") or "[]")
 	answers = _answers(data, row)
 	error = "; ".join(reasons)[:500] or None
+	if not data["question"] and kinds & CHANGES:
+		said = row.input or frappe.db.get_value("Dictation", row.dictation, "text")
+		said = "\n".join([said or "", *(turn["answer"] for turn in json.loads(row.conversation or "[]"))])
+		changes.from_task(task, row.owner, data["tasks"], said)
 	if data["question"]:
 		status = "Needs Input"
 	elif kinds & DRAFTS:
@@ -218,7 +229,7 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		for entry in data["tasks"]:
 			if entry["kind"] == "edit_quotation":
 				draft = reopen.make(entry["quotation"]["name"], row.owner, row.dictation, task)
-				enqueue(row.dictation, kind="Edit", quote_draft=draft, text=entry["quotation"]["instruction"][:5000], owner=row.owner)
+				enqueue(row.dictation, kind="Edit", quote_draft=draft, text=entry["quotation"]["instruction"][:5000], owner=row.owner, passes=cint(row.passes))
 	elif status == "Done":
 		clear_finished()
 	return {"status": status}
@@ -264,6 +275,9 @@ def history(task: str) -> list[dict]:
 		made = []
 		for draft in frappe.get_all("Quote Draft", {"dictation_task": row.name}, ["lead", "quotation", "status"]):
 			made += [["Lead", draft.lead]] * bool(draft.lead) + [["Quotation", draft.quotation]] * bool(draft.quotation)
+		made += [
+			[c.ref_doctype, c.ref_name] for c in frappe.get_all("Record Change", {"task": row.name, "ref_name": ("!=", "")}, ["ref_doctype", "ref_name"])
+		]
 		made += [[f["doctype"], f["name"]] for f in json.loads(row.files or "[]")]
 		for answer in answers:
 			made += [[r["doctype"], r["name"]] for r in answer.get("records", [])]
@@ -300,13 +314,18 @@ def _complete_edit(task, row, data):
 	said = "\n".join([said, *(turn["answer"] for turn in json.loads(row.conversation or "[]"))])
 	count = apply_edit(row.quote_draft, data["changes"], said)
 	research.start(row.quote_draft, row.owner, asked=data["find_prices"], store=data["price_store"], only=data["price_lines"])
+	status, error = "Done", None
 	if other := (data["other_request"] or "").strip():
-		enqueue(row.dictation, text=other[:5000], owner=row.owner, follows=row.follows)
-	status = "Done"
+		if cint(row.passes) < MAX_PASSES:
+			enqueue(row.dictation, text=other[:5000], owner=row.owner, follows=row.follows, passes=cint(row.passes) + 1)
+		else:
+			# It came from there. Handing it back and forth would never end.
+			status, error = "Not Available", _("Not done: {0}").format(other[:400])
 	_update(
 		task,
 		status=status,
 		question=None,
+		error=error,
 		summary=f"{count} change(s) to a quote draft",
 		result=json.dumps(data, indent=1),
 		grant_hash=None,

@@ -120,3 +120,19 @@
 .dd-models-row svg { flex: none; }
 @media (max-width: 480px) { .dd-models { grid-template-columns: 1fr; } }
 @media (pointer: coarse) { .dd-models-row, .dd-model { min-height: 44px; } }
+
+/* Changes to records. */
+.dd-change { overflow-wrap: anywhere; line-height: 1.5; }
+.dd-change + .dd-change { margin-top: calc(var(--spacing) * 2); }
+.dd-change-place { font-size: var(--text-sm); color: var(--ink-gray-6); }
+.dd-change-label { color: var(--ink-gray-6); }
+.dd-change-line s { color: var(--ink-gray-5); }
+.dd-change-line b { font-weight: var(--font-weight-medium); color: var(--ink-gray-9); }
+.dd-changed-field { outline: 2px solid var(--blue-500, #0b7de0); outline-offset: 4px; border-radius: var(--radius); }
+.dd-review-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1030; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: calc(var(--spacing) * 3); padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4); background: var(--surface-elevation-2, var(--bg-color)); border-top: 1px solid var(--outline-gray-2, var(--border-color)); box-shadow: var(--shadow-2xl); }
+.dd-review-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.dd-review-line { font-size: var(--text-base); color: var(--ink-gray-9); }
+.dd-review-buttons { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); }
+body.dd-reviewing .main-section { padding-bottom: 140px; }
+@media (pointer: coarse) { .dd-review-buttons .es-button { min-height: 44px; min-width: 44px; } }
+@media print { .dd-review-bar { display: none; } }

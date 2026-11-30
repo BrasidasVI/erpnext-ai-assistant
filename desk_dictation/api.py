@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from desk_dictation import changes
 from desk_dictation import photos as pictures
 from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue, turns
 from desk_dictation.files import make_pdf
@@ -152,7 +153,8 @@ def _task_view(task) -> dict:
 	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation", "model")
 	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn, "has_log": bool(task.log), "notes": _notes(task),
 		"photos": len(pictures.of("Dictation", task.dictation)) if (task.kind or "Intake") == "Intake" else 0,
-		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]")}
+		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]"),
+		"changes": changes.views({"task": task.name}) if (task.kind or "Intake") == "Intake" else []}
 
 
 @frappe.whitelist()
@@ -199,7 +201,8 @@ def my_tasks():
 		"Store Receipt", {**mine, "status": ("in", ("Needs Review", "Not a Receipt"))},
 		["name", "store", "total", "receipt_date", "status", "problems", "creation"], order_by="creation desc", limit=50,
 	)
-	return {"receipts": receipts, "held": [_task_view(t) for t in held], "tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
+	changed = changes.views({"status": ("in", ("Waiting", "Applied", "Failed"))}, limit=100)
+	return {"changes": changed, "receipts": receipts, "held": [_task_view(t) for t in held], "tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
 
 
 def _own_task(name: str):

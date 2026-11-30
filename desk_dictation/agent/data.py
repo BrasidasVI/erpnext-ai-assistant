@@ -200,7 +200,8 @@ def clean(task: str, answer: dict, user: str, said: str) -> dict:
 		if frappe.db.exists("DocType", doctype) and frappe.db.exists(doctype, name) and frappe.has_permission(doctype, "read", doc=name, user=user):
 			field = frappe.get_meta(doctype).get_title_field()
 			label = frappe.db.get_value(doctype, name, field) if field != "name" else None
-			records.append({"doctype": doctype, "name": name, "title": str(label or "")[:140]})
+			url = frappe.db.get_value("File", name, "file_url") if doctype == "File" else None
+			records.append({"doctype": doctype, "name": name, "title": str(label or "")[:140], "url": url})
 	for row in answer["reports"][:5]:
 		try:
 			filters = json.loads(row["filters"] or "{}")

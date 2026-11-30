@@ -27,7 +27,7 @@ def check(tasks: list[dict], user: str) -> list[str]:
 			reason = _("{0} is not for a lead or a client").format(name)
 		else:
 			continue
-		entry["kind"] = "change_record"
+		entry["kind"] = "unsupported"
 		reasons.append(reason)
 	return reasons
 

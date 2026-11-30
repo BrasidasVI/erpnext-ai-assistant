@@ -112,7 +112,7 @@
    "fieldname": "price_area",
    "fieldtype": "Data",
    "label": "Area",
-   "default": "Alberta, Canada"
+   "description": "For example: Alberta, Canada"
   },
   {
    "fieldname": "price_days",

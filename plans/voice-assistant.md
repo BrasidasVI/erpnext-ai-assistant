@@ -18,7 +18,7 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 
 - **Custom Frappe app in its own public repo**, installed beside stock ERPNext and Frappe. No fork.
   Business-specific changes go in a second, private app if they are ever needed.
-- **Codex headless**, signed in with his ChatGPT Business workspace. He does not need an API key.
+- **Codex headless**, signed in with a ChatGPT workspace. No API key needed.
 - **Bring your own AI credential**, so other people can use the app.
 - **Text box and Send, with a built-in recorder.** Typing and third-party dictation apps work in the
   same box. The server never stores audio. The tablet keeps it only until its text is back.
@@ -30,9 +30,8 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 - **Version checks run on version bumps, not on a schedule.**
 - Code editing by voice is deferred (see the end).
 - **One quote per job**, with an internal breakdown by item and by room. What the client sees is his choice.
-- **5% GST** by default. No rounding in his breakdown; rounding on the quote is open.
-- **AI provider:** he accepts sending text to one, or the assistant cannot work. Claude is the alternative
-  to suggest. Letting his business use it needs its own supported sign-in; not designed yet.
+- **Tax, rounding and layout** belong to the business and are set in ERPNext.
+- **AI provider:** text has to go to one, or the assistant cannot work. Each business uses its own supported sign-in.
 - **Transcripts are deleted once the review is confirmed.** They only lead to the records, which stay.
 
 Working name: `desk-dictation` (app module `desk_dictation`). Plans live in this repo: active ones
@@ -660,26 +659,16 @@ deployment. Until then, code is read-only.
 
 ## Open questions
 
-| Question | Needed by |
-|---|---|
-| Can remaining Codex usage be detected? | Phase 2 (used in 8) |
-| Android tablet model and version (Wispr Flow and Superwhisper need 13+)? | Phase 0 |
-| Does he usually know the client before dictating? How are job codes assigned? | Phase 5 |
-| How does a walkthrough become a price? He probably has a formula. Deferred until he is asked | Phase 5b |
-| What does the quotation show, and does it round totals? Deferred, his choice | Phase 7 |
-| Laptop model, storage size and type, battery health, charger? | Phase 7 |
-| Should bulk changes be excluded from automatic actions? | Phase 9 |
-| Will the laptop be used for anything else? | Phase 7 |
-| Does he want code editing? | Deferred |
+- Can remaining Codex usage be detected? (Phase 2, used in 8)
+- Should bulk changes be excluded from automatic actions? (Phase 9)
+- How a walkthrough becomes a price, job codes and what a quotation shows differ by business. Keep the answers out of this repo.
 
 ## Assumptions to verify
 
 - **Alberta time:** UTC-6 all year since 2026. Frappe 16.61's browser code still has the old rule, so
   `America/Edmonton` shows the wrong hour there. Use `America/Regina` until that is fixed upstream.
-- Hardware reported: RTX 3070, 32 GB RAM, Ryzen 7 5800. In a laptop these are probably the RTX 3070
-  Laptop GPU (8 GB) and Ryzen 7 5800H. Confirm with `nvidia-smi` and `lscpu`.
-- 32 GB RAM is expected to cover ERPNext, MariaDB, Redis, the runner and a throwaway test stack.
-  Measure with the test stack running.
+- 8 GB of GPU memory and 32 GB RAM are expected to cover the speech model, ERPNext, MariaDB, Redis, the runner and a
+  throwaway test stack. Measure with the test stack running.
 - Frappe MCP: the [official guide](https://docs.frappe.io/framework/guides-integration/mcp) says
   v16 or later. A third-party page puts it at v16.53.0.
 - [Codex access tokens](https://learn.chatgpt.com/docs/enterprise/access-tokens) support Business

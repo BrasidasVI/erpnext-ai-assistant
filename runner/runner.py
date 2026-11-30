@@ -9,9 +9,11 @@ this. RUNNER_PROVIDER is "claude" (testing) or "codex".
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +39,7 @@ OFFER = json.dumps({
 	"models": [{"id": i, "label": label, "note": note} for i, label, note in MODELS],
 	"efforts": [{"id": e, "label": EFFORT_LABELS[e]} for e in EFFORTS],
 })
+PRICE_TIMEOUT = 660  # under its 13-minute lease
 TIMEOUT = 240  # under the server's 6-minute lease
 MCP_URL = f"{URL}/api/method/desk_dictation.agent.gateway.mcp"
 
@@ -65,16 +68,22 @@ def picked(job: dict) -> tuple[str, str]:
 	return model, job.get("effort") if job.get("effort") in EFFORTS else EFFORT
 
 
+def used_model(reply: dict, model: str) -> str:
+	"""The exact model. Searches also use a small one, which is not the one that was picked."""
+	used = reply.get("modelUsage") or {}
+	return next((m for m in used if model and model in m), None) or max(used, key=lambda m: used[m].get("outputTokens", 0), default=model)
+
+
 def clean_env(**extra) -> dict:
 	"""Only what the CLI needs, so nothing else in this environment reaches it."""
 	keep = ("HOME", "PATH", "USER", "LANG", "CODEX_HOME", "CODEX_ACCESS_TOKEN")
 	return {k: os.environ[k] for k in keep if k in os.environ} | extra
 
 
-def run(command: list, prompt: str, cwd: str, env: dict) -> str:
+def run(command: list, prompt: str, cwd: str, env: dict, timeout=TIMEOUT) -> str:
 	try:
 		done = subprocess.run(
-			command, input=prompt, capture_output=True, text=True, timeout=TIMEOUT, cwd=cwd, env=env
+			command, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env
 		)
 	except subprocess.TimeoutExpired:
 		raise CliError("The AI took too long.") from None
@@ -87,6 +96,8 @@ def run(command: list, prompt: str, cwd: str, env: dict) -> str:
 
 
 def claude(job: dict, prompt: str, folder: str) -> dict:
+	if job.get("web"):
+		return claude_web(job, prompt, folder)
 	server = {"type": "http", "url": MCP_URL, "headers": {"X-Dictation-Grant": job["grant"], **headers()}}
 	config = Path(folder, "mcp.json")  # a file, so the grant is not in the process list
 	config.write_text(json.dumps({"mcpServers": {"erp": server}}))
@@ -106,20 +117,57 @@ def claude(job: dict, prompt: str, folder: str) -> dict:
 	reply = json.loads(out)
 	if reply.get("is_error") or not reply.get("structured_output"):
 		raise CliError("The AI returned no result.")
-	used = reply.get("modelUsage") or {}
-	job["used"] = max(used, key=lambda m: used[m].get("outputTokens", 0), default=model) + f", {EFFORT_LABELS[effort]}"
+	job["used"] = used_model(reply, model) + f", {EFFORT_LABELS[effort]}"
 	return reply["structured_output"]
+
+
+def claude_web(job: dict, prompt: str, folder: str) -> dict:
+	"""Web search only. It has no way to reach ERPNext, so nothing on a page can."""
+	model, effort = picked(job)
+	out = run(
+		[
+			"claude", "-p", "--model", model, "--effort", effort, "--output-format", "stream-json", "--verbose",
+			"--restricted", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+			"--tools", "WebSearch,WebFetch", "--strict-mcp-config", "--allowedTools", "WebSearch,WebFetch",
+			"--permission-mode", "dontAsk", "--max-budget-usd", "2",
+			"--system-prompt", job["prompt"], "--json-schema", json.dumps(job["schema"]),
+		],
+		prompt, folder, clean_env(), PRICE_TIMEOUT,
+	)
+	read, reply = [], {}
+	for line in out.splitlines():
+		event = json.loads(line)
+		if event.get("type") == "result":
+			reply = event
+		content = (event.get("message") or {}).get("content") if event.get("type") == "user" else None
+		for block in content if isinstance(content, list) else []:
+			if block.get("type") == "tool_result":
+				read.append(json.dumps(block.get("content"), ensure_ascii=False))
+	if reply.get("is_error") or not reply.get("structured_output"):
+		raise CliError("The AI returned no result.")
+	job["used"] = used_model(reply, model) + f", {EFFORT_LABELS[effort]}"
+	job["checked"] = seen("\n".join(read), reply["structured_output"])
+	return reply["structured_output"]
+
+
+def seen(text: str, data: dict) -> list[str]:
+	"""The lines whose price really is in what was read."""
+	numbers = {n.replace(",", "") for n in re.findall(r"\d[\d,]*\.\d\d", text)}
+	return [e["line"] for e in data.get("prices", []) if e.get("price") and f"{e['price']:.2f}" in numbers]
 
 
 def codex(job: dict, prompt: str, folder: str) -> dict:
 	"""Untested until someone signs in to Codex. Codex keeps a read-only shell, so run it in a container."""
 	schema, last = Path(folder, "schema.json"), Path(folder, "last.json")
 	schema.write_text(json.dumps(job["schema"]))
-	config = ['mcp_servers.erp.url="%s"' % MCP_URL, 'mcp_servers.erp.default_tools_approval_mode="approve"']
-	grants = {"X-Dictation-Grant": "DICTATION_GRANT"} | ({"X-Frappe-Site-Name": "ERP_SITE"} if SITE else {})
-	config.append(
-		"mcp_servers.erp.env_http_headers={%s}" % ",".join(f'"{k}"="{v}"' for k, v in grants.items())
-	)
+	if job.get("web"):
+		config = ['web_search="live"']
+	else:
+		config = ['mcp_servers.erp.url="%s"' % MCP_URL, 'mcp_servers.erp.default_tools_approval_mode="approve"', 'web_search="disabled"']
+		grants = {"X-Dictation-Grant": "DICTATION_GRANT"} | ({"X-Frappe-Site-Name": "ERP_SITE"} if SITE else {})
+		config.append(
+			"mcp_servers.erp.env_http_headers={%s}" % ",".join(f'"{k}"="{v}"' for k, v in grants.items())
+		)
 	model, effort = picked(job)
 	config.append(f'model_reasoning_effort="{effort}"')
 	job["used"] = f"{model or 'default'}, {EFFORT_LABELS[effort]}"
@@ -130,7 +178,8 @@ def codex(job: dict, prompt: str, folder: str) -> dict:
 			*[part for c in config for part in ("-c", c)],
 			*(["-m", model] if model else []), "-",
 		],
-		job["prompt"] + "\n\n" + prompt, folder, clean_env(DICTATION_GRANT=job["grant"], ERP_SITE=SITE),
+		job["prompt"] + "\n\n" + prompt, folder, clean_env(**({} if job.get("web") else {"DICTATION_GRANT": job["grant"]}), ERP_SITE=SITE),
+		PRICE_TIMEOUT if job.get("web") else TIMEOUT,
 	)
 	return json.loads(last.read_text())
 
@@ -139,7 +188,7 @@ def work(job: dict):
 	prompt = ""
 	if "draft" in job:
 		prompt = "The draft:\n<draft>\n" + json.dumps(job["draft"]) + "\n</draft>\n"
-	prompt += "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
+	prompt += "Lines to price:\n" + job["text"] if job.get("web") else "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
 	if job.get("photos"):
 		prompt += f"\nPhotos sent with it: {job['photos']}. See them with get_photo, numbered from 1."
 	for turn in job.get("conversation") or []:
@@ -152,6 +201,8 @@ def work(job: dict):
 			reply["error"] = str(error)
 		except (ValueError, OSError, KeyError):
 			reply["error"] = "The AI returned something unreadable."
+	if job.get("checked"):
+		reply["checked"] = json.dumps(job["checked"])
 	if job.get("used"):
 		reply["model"] = job["used"]
 	print(job["task"], post("complete", reply).get("status"), job.get("used") or "", f"{time.time() - started:.0f}s", flush=True)
@@ -162,9 +213,18 @@ def main():
 		sys.exit("Set RUNNER_TOKEN")
 	if PROVIDER not in ("claude", "codex"):
 		sys.exit("RUNNER_PROVIDER must be claude or codex")
+	# Searching for prices is slow, so it runs beside everything else.
+	if "--once" in sys.argv:
+		loop(prices=False)
+		return loop(prices=True)
+	threading.Thread(target=loop, args=(True,), daemon=True).start()
+	loop(prices=False)
+
+
+def loop(prices: bool):
 	while True:
 		try:
-			job = post("claim", {"offer": OFFER})
+			job = post("claim", {"offer": OFFER, "prices": int(prices)})
 			if job:
 				work(job)
 				continue

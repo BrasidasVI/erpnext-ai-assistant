@@ -12,7 +12,13 @@
   "vocabulary",
   "timeout",
   "assistant_enabled",
-  "runner_token"
+  "runner_token",
+  "prices_section",
+  "price_research",
+  "price_stores",
+  "price_area",
+  "price_days",
+  "price_markup"
  ],
  "fields": [
   {
@@ -73,11 +79,49 @@
    "fieldname": "runner_token",
    "fieldtype": "Password",
    "label": "Runner Token"
+  },
+  {
+   "fieldname": "prices_section",
+   "fieldtype": "Section Break",
+   "label": "Finding prices"
+  },
+  {
+   "fieldname": "price_research",
+   "fieldtype": "Select",
+   "label": "Search the web for prices",
+   "options": "Automatically\nWhen asked\nNever",
+   "default": "Automatically",
+   "description": "Saved prices are always looked up first. Line descriptions are sent to the AI company and its search; client details are not."
+  },
+  {
+   "fieldname": "price_stores",
+   "fieldtype": "Small Text",
+   "label": "Stores, best first",
+   "default": "Home Depot Canada (homedepot.ca)"
+  },
+  {
+   "fieldname": "price_area",
+   "fieldtype": "Data",
+   "label": "Area",
+   "default": "Alberta, Canada"
+  },
+  {
+   "fieldname": "price_days",
+   "fieldtype": "Int",
+   "label": "Use a saved price for (days)",
+   "default": "30"
+  },
+  {
+   "fieldname": "price_markup",
+   "fieldtype": "Percent",
+   "label": "Markup on found prices",
+   "default": "0",
+   "description": "Found prices are what the store charges you"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-28 18:30:00.000000",
+ "modified": "2026-11-30 04:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Dictation Settings",

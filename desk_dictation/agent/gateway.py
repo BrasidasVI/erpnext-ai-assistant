@@ -146,6 +146,8 @@ def _tools() -> dict:
 
 def call_tool(task, name, arguments) -> dict:
 	tools = _tools()
+	if task.kind == "Price":
+		return _error("This tool is not available")
 	if name != "get_screen_context" and name not in tools and name not in _extra(task):
 		return _error("This tool is not available")
 	if not isinstance(arguments, dict):

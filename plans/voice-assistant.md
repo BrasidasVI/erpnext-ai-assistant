@@ -536,6 +536,20 @@ original; the size is a question for him. Captions and "use in proposal" wait fo
 
 In the app it is called **AI Assistant**; the repo, code and record types keep the name Desk Dictation.
 
+### Finding prices
+
+Built: a line without a price is looked up in Found Price first (same words or catalog item, 30 days), then on the
+web by a separate Price task. That task has web search and no way to reach ERPNext, sees only line descriptions, and runs
+beside other work. Each price keeps its store, link, time, unit and whether it came from a page or a search result;
+the runner checks that the number was in the text it read. A found price is a cost: it is offered, with an optional
+markup, and used only when the user says so.
+
+Tested 2026-11-29: Home Depot Canada, Rona, Home Hardware and Canac refuse automated page reads, also in a plain
+Playwright browser; Timber Mart opens. Blocks are not worked around. Ideas: price from a screenshot or
+receipt, importing supplier price files.
+
+My Tasks is a sheet over any page; reviews stay pages.
+
 ### Phase 9: actions on existing records
 
 Build: perform-mode grants, specific actions, the full review flow.

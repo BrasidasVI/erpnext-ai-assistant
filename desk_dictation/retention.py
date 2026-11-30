@@ -20,9 +20,9 @@ def clear_finished():
 	quotes = frappe.get_all("Quote Draft", made, ["name", "dictation"])
 	rooms = frappe.get_all("Room Walkthrough", made, ["name", "dictation"])
 	keep = {q.dictation for q in quotes if q.name in open_quotes} | {r.dictation for r in rooms if r.name in open_rooms}
-	# Scope tasks work from the reviewed room, not from what was said.
+	# Scope and Price tasks work from the reviewed room or lines, not from what was said.
 	for task in tasks:
-		if task.kind != "Scope" and (task.status in WAITING or task.room in open_rooms or task.quote_draft in open_quotes):
+		if task.kind not in ("Scope", "Price") and (task.status in WAITING or task.room in open_rooms or task.quote_draft in open_quotes):
 			keep.add(task.dictation)
 	worked_on = {row.dictation for row in [*tasks, *rooms]}  # otherwise nothing was made from it yet
 	for name in names:

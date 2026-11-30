@@ -102,6 +102,7 @@ def check_revision(doc, revision):
 
 def view(doc) -> dict:
 	lines = add_prices(doc, json.loads(doc.lines or "[]"))
+	from desk_dictation.quotes import research
 	from desk_dictation.rooms.room import for_quote
 
 	out = {k: doc.get(k) for k in (
@@ -128,6 +129,8 @@ def view(doc) -> dict:
 		photos=photos.of("Quote Draft", doc.name),
 		room_photos=[{"title": t, "photos": p} for t, p in photos.for_quote(doc.name) if t],
 		changed=[c["path"] for c in last_edit] if last_edit else [],
+		offers=research.for_view(doc, lines),
+		**research.state(doc),
 		busy=bool(busy_edit(doc.name)),
 		edit=task,
 		siblings=siblings,
@@ -226,10 +229,17 @@ def finish_task(doc):
 
 def draft_for_ai(name: str) -> dict:
 	doc = frappe.get_doc("Quote Draft", name)
+	from desk_dictation.quotes import research
+
 	lines = json.loads(doc.lines or "[]")
+	offers = research.offers(doc)
 	return {
 		**{k: doc.get(k) for k in CONTACT},
-		"lines": [{"number": i, **{k: line[k] for k in ("id", *LINE)}} for i, line in enumerate(lines, 1)],
+		"lines": [
+			{"number": i, **{k: line[k] for k in ("id", *LINE)},
+				**({"found_price": offers[line["id"]]["price"], "found_at": offers[line["id"]]["store"]} if line["id"] in offers else {})}
+			for i, line in enumerate(lines, 1)
+		],
 	}
 
 
@@ -240,6 +250,9 @@ def apply_edit(name: str, changes: list[dict], said: str) -> int:
 		return 0
 	lines = {line["id"]: line for line in json.loads(doc.lines or "[]")}
 	new_ids, log = {}, []
+	from desk_dictation.quotes import research
+
+	offers = research.offers(doc)
 	for change in changes[:50]:
 		op, field, value = change["op"], change["field"], change["value"]
 		line_id = new_ids.get(change["line"], change["line"])
@@ -255,6 +268,12 @@ def apply_edit(name: str, changes: list[dict], said: str) -> int:
 		elif op == "remove_line" and line_id in lines:
 			order = list(lines).index(line_id)
 			log.append({"path": line_id, "before": lines.pop(line_id), "after": None, "order": order})
+		elif op == "use_found_price" and line_id in lines:
+			offer = offers.get(line_id)
+			if offer and not lines[line_id]["manual_rate"]:
+				updated = {**lines[line_id], "rate": offer["rate"], "manual_rate": 1}
+				log.append({"path": f"{line_id}.rate", "before": lines[line_id], "after": updated})
+				lines[line_id] = updated
 		elif op == "set_line" and line_id in lines and field in LINE:
 			line = lines[line_id]
 			if field == "rate" and value is not None and not _number_was_said(value, said):

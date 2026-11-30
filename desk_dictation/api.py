@@ -130,7 +130,8 @@ def task_status(dictation: str):
 	"""How the tasks from one dictation are going. Only the sender can ask."""
 	_require_desk_user()
 	mine = {"dictation": dictation, "owner": frappe.session.user}
-	tasks = frappe.get_all("Dictation Task", mine, TASK_FIELDS, order_by="creation")
+	# Looking up prices goes on beside the review.
+	tasks = frappe.get_all("Dictation Task", {**mine, "kind": ("!=", "Price")}, TASK_FIELDS, order_by="creation")
 	drafts = frappe.get_all("Quote Draft", {**mine, "status": "Open"}, pluck="name", order_by="creation")
 	rooms_open = frappe.get_all("Room Walkthrough", {**mine, "status": "Open"}, ["name", "title"])
 	return {"tasks": [_task_view(t) for t in tasks], "drafts": drafts, "rooms": rooms_open}
@@ -194,7 +195,7 @@ def _own_task(name: str):
 def _requeue(row, **values):
 	if row.kind == "Room" and frappe.db.get_value("Room Walkthrough", row.room, "status") != "Open":
 		frappe.throw(_("This room is already finished, so it cannot be changed here"))
-	if row.kind in ("Edit", "Scope") and frappe.db.get_value("Quote Draft", row.quote_draft, "status") != "Open":
+	if row.kind in ("Edit", "Scope", "Price") and frappe.db.get_value("Quote Draft", row.quote_draft, "status") != "Open":
 		frappe.throw(_("This quote is already finished, so it cannot be changed here"))
 	values.update(status="Queued", attempts=0, question=None, error=None, grant_hash=None)
 	frappe.db.set_value("Dictation Task", row.name, values)

@@ -1,0 +1,147 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-30 04:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "product",
+  "asked_for",
+  "store",
+  "price",
+  "currency",
+  "unit",
+  "found_on",
+  "source",
+  "checked",
+  "url",
+  "note",
+  "match_key",
+  "item"
+ ],
+ "fields": [
+  {
+   "fieldname": "product",
+   "fieldtype": "Data",
+   "label": "Product",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "asked_for",
+   "fieldtype": "Small Text",
+   "label": "Asked For",
+   "description": "The quote line it was found for"
+  },
+  {
+   "fieldname": "store",
+   "fieldtype": "Data",
+   "label": "Store",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "price",
+   "fieldtype": "Currency",
+   "label": "Price",
+   "in_list_view": 1,
+   "reqd": 1,
+   "options": "currency",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "unit",
+   "fieldtype": "Data",
+   "label": "Unit",
+   "in_list_view": 1,
+   "description": "What the price is for, such as each or box of 100"
+  },
+  {
+   "fieldname": "found_on",
+   "fieldtype": "Datetime",
+   "label": "Found On",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Read From",
+   "options": "Store page\nSearch result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checked",
+   "fieldtype": "Check",
+   "label": "Seen In What Was Read",
+   "read_only": 1,
+   "description": "The price was in the text of the page or search result"
+  },
+  {
+   "fieldname": "url",
+   "fieldtype": "Small Text",
+   "label": "Link"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  },
+  {
+   "fieldname": "match_key",
+   "fieldtype": "Data",
+   "label": "Match Key",
+   "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "description": "Use for this catalog item too"
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-30 04:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Desk Dictation",
+ "name": "Found Price",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Sales Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "found_on",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "product",
+ "track_changes": 1
+}

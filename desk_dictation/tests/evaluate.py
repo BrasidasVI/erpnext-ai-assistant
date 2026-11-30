@@ -69,7 +69,7 @@ def send():
 			quotation.append("items", {"item_name": text, "qty": 1, "uom": "Nos", "conversion_factor": 1, "rate": price})
 		quotation.insert()
 	settings = frappe.get_doc("Dictation Settings")
-	settings.update({"assistant_enabled": 1, "runner_token": os.environ["RUNNER_TOKEN"]})
+	settings.update({"assistant_enabled": 1, "runner_token": os.environ["RUNNER_TOKEN"], "price_research": "Never"})
 	settings.save()
 	frappe.db.set_default("dd_evaluate_state", json.dumps(_state()))
 	frappe.db.commit()
@@ -83,7 +83,7 @@ def send():
 
 def _task(case):
 	dictation = frappe.db.get_value("Dictation", {"client_id": f"evaluate {case['id']}"})
-	return frappe.get_doc("Dictation Task", {"dictation": dictation})
+	return frappe.get_doc("Dictation Task", {"dictation": dictation, "kind": "Intake"})
 
 
 def answer_questions():

@@ -26,3 +26,8 @@
 	.quote-review { grid-template-columns: minmax(0, 1fr); }
 	.quote-review__side { position: static; }
 }
+
+.quote-review__offer { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 2); padding: calc(var(--spacing) * 2); border-radius: var(--radius); background: var(--surface-blue-1, var(--surface-gray-2)); color: var(--ink-gray-8); }
+.quote-review__offer-text { display: grid; gap: 2px; flex: 1 1 240px; min-width: 0; justify-items: start; overflow-wrap: anywhere; }
+.quote-review__offer-detail { font-size: var(--text-sm); color: var(--ink-gray-6); }
+.quote-review__offer-detail a { text-decoration: underline; }

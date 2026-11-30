@@ -21,7 +21,8 @@ means requests wait until it is started.
 
 ## My Tasks
 
-Tap **My Tasks** in the AI Assistant box. It lists questions to answer, rooms and quotes to review, finished
+Tap **My Tasks** in the AI Assistant box. It opens over the page you are on; pull it down, tap **Hide** or go
+back to return. It lists questions to answer, rooms and quotes to review, finished
 work, PDFs and answers, and anything that did not work. **Try again** repeats a task that failed.
 
 ## Leads and quotes
@@ -33,6 +34,12 @@ work, PDFs and answers, and anything that did not work. **Try again** repeats a 
 
 An address is saved with the lead or client when it has a street and a city. If the client already has a
 different address, the new one is added as the shipping address. Without a city it is kept as a comment.
+
+Lines without a price are looked up: saved prices first, then the web. **Looking up prices** shows while it runs. Each found
+price shows the store, the product, when it was found and whether it came from the store's page or a search result.
+Tap **Use** or **Use all**, or say "use the prices you found". Nothing is used by itself. You can also say "look up prices
+at Home Depot". Found prices are what the store charges; a markup can be set in **Assistant Settings**. They are kept
+under **Setup > Found Prices** with their date and link, and are used again for 30 days.
 
 **Not priced** lists lines without a price, because the client would see 0.00. Go back and add the price, or
 go ahead anyway. The same check comes up when the Quotation is submitted and when a PDF is made from a draft.

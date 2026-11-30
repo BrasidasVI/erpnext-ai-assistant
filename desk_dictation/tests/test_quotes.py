@@ -345,8 +345,8 @@ class TestQuotes(IntegrationTestCase):
 		line = drafts.get(name)["lines"][0]["id"]
 		changes = [change("set_line", line, "rate", "35")]
 		frappe.set_user("Administrator")
-		for reply in ({"question": "What price?", "other_request": "also a new lead", "changes": changes},
-			{"question": None, "other_request": "also a new lead", "changes": changes}):
+		for reply in ({"question": "What price?", "other_request": "also a new lead", "find_prices": False, "price_store": None, "price_lines": [], "changes": changes},
+			{"question": None, "other_request": "also a new lead", "find_prices": False, "price_store": None, "price_lines": [], "changes": changes}):
 			frappe.db.set_value("Dictation Task", sent["task"], {"status": "Processing", "grant_hash": "h" * 64})
 			row = frappe.db.get_value("Dictation Task", sent["task"],
 				["name", "owner", "dictation", "kind", "quote_draft", "input", "conversation"], as_dict=True)

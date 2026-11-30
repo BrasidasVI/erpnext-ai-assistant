@@ -36,7 +36,7 @@
 			label: __("Go to {0}", [__(file.doctype)]),
 			variant: "ghost",
 			onclick: () => {
-				frappe.set_route("Form", file.doctype, file.name);
+				window.__dd_my_tasks.go("Form", file.doctype, file.name);
 				done?.("left");
 			},
 		};

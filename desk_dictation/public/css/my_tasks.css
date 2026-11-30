@@ -1,0 +1,28 @@
+.my-tasks { display: grid; gap: calc(var(--spacing) * 6); max-width: 880px; margin: 0 auto; padding: calc(var(--spacing) * 4); padding-bottom: 120px; }
+.my-tasks__section { display: grid; gap: calc(var(--spacing) * 2); }
+.my-tasks__heading { font-size: var(--text-base); font-weight: var(--font-weight-medium); color: var(--ink-gray-8); }
+.my-tasks__row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 3); }
+.my-tasks__body { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.my-tasks__title { font-size: var(--text-base); line-height: 1.5; color: var(--ink-gray-8); }
+.my-tasks__detail { margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-6); }
+.my-tasks__item { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-7); }
+.my-tasks__actions { display: flex; gap: calc(var(--spacing) * 2); }
+.my-tasks__empty { padding: calc(var(--spacing) * 10) 0; text-align: center; color: var(--ink-gray-5); }
+@media (pointer: coarse) {
+	.my-tasks .es-button { min-height: 44px; min-width: 44px; }
+}
+
+/* The sheet: above the page and its dialogs' backdrop, below the assistant button. */
+.dd-sheet { position: fixed; inset: 0; z-index: 1040; display: flex; flex-direction: column; visibility: hidden; transform: translateY(100%); background: var(--surface-base, var(--bg-color)); transition: transform 220ms ease-out, visibility 0s 220ms; }
+.dd-sheet-open { visibility: visible; transform: none; transition: transform 220ms ease-out; }
+.dd-sheet-drag { transition: none; }
+.dd-sheet-head { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: calc(var(--spacing) * 2); padding: calc(var(--spacing) * 5) calc(var(--spacing) * 4) calc(var(--spacing) * 2); border-bottom: 1px solid var(--outline-gray-1, var(--border-color)); touch-action: none; cursor: grab; }
+.dd-sheet-grip { position: absolute; top: 8px; left: 50%; width: 44px; height: 4px; margin-left: -22px; border-radius: var(--radius-full); background: var(--surface-gray-4, var(--ink-gray-4)); }
+.dd-sheet-title { font-size: var(--text-lg, 16px); font-weight: var(--font-weight-medium); color: var(--ink-gray-9); }
+.dd-sheet-tools { display: flex; gap: calc(var(--spacing) * 2); }
+.dd-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dd-sheet-body .my-tasks { max-width: 880px; margin: 0 auto; }
+body.dd-sheet-shown { overflow: hidden; }
+@media (pointer: coarse) { .dd-sheet-tools .es-button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .dd-sheet, .dd-sheet-open { transition: none; } }
+@media print { .dd-sheet { display: none; } }

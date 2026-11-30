@@ -410,6 +410,7 @@
 				if (task) {
 					set_asking(null);
 					frappe.pages["my-tasks"]?.my_tasks?.load();
+					window.__dd_my_tasks.reload();
 				} else store.set(ID, "");
 				review.hidden = true;
 				if (!reply.task) {
@@ -489,8 +490,8 @@
 			toggle_box();
 		});
 		tasks_button.addEventListener("click", () => {
-			frappe.set_route("my-tasks");
 			toggle_box();
+			if (frappe.get_route?.()[0] !== "my-tasks") window.__dd_my_tasks.toggle();
 		});
 
 		window.desk_dictation = {

@@ -8,16 +8,18 @@ from pathlib import Path
 
 import frappe
 import jsonschema
-from frappe.utils import now_datetime
+from frappe.utils import cint, now_datetime
 
 from desk_dictation import photos
 from desk_dictation.agent import manual, models
+from desk_dictation.quotes import research
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
 from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import room as rooms
 from desk_dictation.rooms import rules
 
 LEASE_MINUTES = 6
+PRICE_LEASE_MINUTES = 13  # searching takes longer, and runs beside the other work
 MAX_ATTEMPTS = 2
 HERE = Path(__file__).parent
 NOT_AVAILABLE = {"unsupported", "change_record"}
@@ -28,6 +30,7 @@ FILES = {
 	"Edit": ("prompt_edit.md", "schema_edit.json"),
 	"Room": ("prompt_room.md", "schema_room.json"),
 	"Scope": ("prompt_scope.md", "schema_scope.json"),
+	"Price": ("prompt_price.md", "schema_price.json"),
 }
 
 
@@ -56,22 +59,22 @@ def _require_runner():
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def claim(offer: str | None = None):
+def claim(offer: str | None = None, prices: int = 0):
 	_require_runner()
 	if offer:
 		models.heard_from(offer)
-	return _claim()
+	return _claim(bool(cint(prices)))
 
 
-def _claim():
+def _claim(prices=False):
 	from desk_dictation.agent.gateway import hash_grant
 
 	now = now_datetime()
 	rows = frappe.db.sql(
 		"""select name, owner, dictation, attempts, kind, quote_draft, room, input, conversation from `tabDictation Task`
-		where status = 'Queued' or (status = 'Processing' and grant_expires < %s)
-		order by creation limit 1 for update skip locked""",
-		now,
+		where (status = 'Queued' or (status = 'Processing' and grant_expires < %s))
+		and (ifnull(kind, '') = 'Price') = %s order by creation limit 1 for update skip locked""",
+		(now, int(prices)),
 		as_dict=True,
 	)
 	if not rows:
@@ -86,7 +89,7 @@ def _claim():
 		status="Processing",
 		attempts=row.attempts + 1,
 		grant_hash=hash_grant(grant),
-		grant_expires=now + timedelta(minutes=LEASE_MINUTES),
+		grant_expires=now + timedelta(minutes=PRICE_LEASE_MINUTES if prices else LEASE_MINUTES),
 	)
 	kind = row.kind or "Intake"
 	job = {
@@ -97,6 +100,9 @@ def _claim():
 		"prompt": (HERE / FILES[kind][0]).read_text() + rules.for_prompt(),
 		"schema": _schema(kind),
 	}
+	if kind == "Price":
+		# No grant: text from the web never meets a tool that reads ERPNext.
+		job.update(text=json.dumps(research.for_ai(row.input)), conversation=[], prompt=(HERE / FILES[kind][0]).read_text(), web=True)
 	job.update(models.choice(row.owner))
 	job["photos"] = len(photos.for_task(row))
 	if kind == "Edit":
@@ -107,14 +113,15 @@ def _claim():
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def complete(task: str, grant: str, result: str | None = None, error: str | None = None, model: str | None = None):
+def complete(task: str, grant: str, result: str | None = None, error: str | None = None, model: str | None = None,
+	checked: str | None = None):
 	_require_runner()
 	if model and frappe.db.get_value("Dictation Task", task, "status") == "Processing":
 		frappe.db.set_value("Dictation Task", task, "model", str(model)[:140], update_modified=False)
-	return _complete(task, grant, result, error)
+	return _complete(task, grant, result, error, checked)
 
 
-def _complete(task: str, grant: str, result: str | None = None, error: str | None = None):
+def _complete(task: str, grant: str, result: str | None = None, error: str | None = None, checked=None):
 	from desk_dictation.agent.gateway import _task_for_grant
 
 	row = _task_for_grant(grant)
@@ -134,12 +141,21 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		return {"status": "Failed"}
 	if row.kind == "Edit":
 		return _complete_edit(task, row, data)
+	if row.kind == "Price":
+		seen = json.loads(checked or "[]")
+		for entry in data["prices"]:
+			entry["seen"] = entry["line"] in seen
+		count = research.complete(row.quote_draft, row.input, data["prices"])
+		asked = len(json.loads(row.input)["lines"])
+		_update(task, status="Done", summary=f"Prices found for {count} of {asked} line(s)", result=json.dumps(data, indent=1), grant_hash=None)
+		return {"status": "Done"}
 	if row.kind == "Room":
 		return _complete_room(task, row, data)
 	if row.kind == "Scope":
 		count = rooms.add_lines(row.room, row.quote_draft, data["lines"])
 		title = frappe.db.get_value("Room Walkthrough", row.room, "title")
 		_update(task, status="Done", summary=f"{title}: {count} quote line(s)", result=json.dumps(data, indent=1), grant_hash=None)
+		research.start(row.quote_draft, row.owner)
 		return {"status": "Done"}
 	_check_records(data, row.owner)
 	kinds = {t["kind"] for t in data["tasks"]}
@@ -167,7 +183,8 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		grant_hash=None,
 	)
 	if status == "Needs Review":
-		make_drafts(task, row.dictation, row.owner, data["tasks"])
+		for name in make_drafts(task, row.dictation, row.owner, data["tasks"]):
+			research.start(name, row.owner)
 	elif status == "Done":
 		clear_finished()
 	return {"status": status}
@@ -208,6 +225,7 @@ def _complete_edit(task, row, data):
 	said = row.input or frappe.db.get_value("Dictation", row.dictation, "text")
 	said = "\n".join([said, *(turn["answer"] for turn in json.loads(row.conversation or "[]"))])
 	count = apply_edit(row.quote_draft, data["changes"], said)
+	research.start(row.quote_draft, row.owner, asked=data["find_prices"], store=data["price_store"], only=data["price_lines"])
 	if other := (data["other_request"] or "").strip():
 		enqueue(row.dictation, text=other[:5000], owner=row.owner)
 	status = "Done"

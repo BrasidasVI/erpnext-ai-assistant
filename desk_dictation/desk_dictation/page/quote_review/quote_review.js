@@ -38,6 +38,7 @@ class QuoteReview {
 
 	leave() {
 		clearTimeout(this.poll);
+		clearTimeout(this.price_poll);
 		if (this.timer) this.flush();
 		this.name = null;
 	}
@@ -134,6 +135,7 @@ class QuoteReview {
 		// Control values settle over the next ticks; those are not user edits.
 		setTimeout(() => (this.loading = false), 300);
 		if (draft.busy) this.wait_for_edit();
+		if (draft.searching) this.wait_for_prices();
 	}
 
 	photo_warning() {
@@ -303,13 +305,27 @@ class QuoteReview {
 				secondary_action: { label: __("No"), onclick: () => this.set_party(null, null) },
 			});
 		}
+		const offers = Object.keys(draft.offers);
+		if (draft.searching) add({ title: __("Looking up prices…"), description: __("You can keep working."), theme: "blue" });
+		else if (draft.failed) add({ title: __("Prices were not found"), description: draft.failed, theme: "red", primary_action: { label: __("Try again"), onclick: () => this.find_prices() } });
+		if (offers.length) {
+			add({
+				title: __("{0} price(s) found", [offers.length]),
+				description: __("They are what the store charges. Check each one before using it."),
+				theme: "blue",
+				primary_action: { label: __("Use all"), onclick: () => this.use_found(offers) },
+			});
+		}
 		const unpriced = draft.outcome === "Lead only" ? 0 : draft.lines.filter((l) => l.rate == null).length;
 		if (unpriced || draft.open_items.length) {
 			const why = [
 				unpriced && __("{0} line(s) without a price", [unpriced]),
 				draft.open_items.length && __("To verify: {0}", [draft.open_items.join("; ")]),
 			];
-			add({ title: __("Not a firm price yet"), description: why.filter(Boolean).join(". "), theme: "yellow" });
+			add({
+				title: __("Not a firm price yet"), description: why.filter(Boolean).join(". "), theme: "yellow",
+				primary_action: unpriced && !draft.searching ? { label: __("Find prices"), onclick: () => this.find_prices() } : undefined,
+			});
 		}
 		if (draft.address && !draft.city) {
 			add({ title: __("Add the city to save this address"), description: __("Without it, the address is kept as a comment."), theme: "yellow" });
@@ -368,6 +384,7 @@ class QuoteReview {
 				setTimeout(() => (entry.filling = false), 300);
 			}
 			const flags = entry.card.find(".quote-review__flags").empty();
+			this.make_offer(entry, line);
 			const flag = (label) => flags.append(frappe.ui.badge.html({ label, theme: "amber" }));
 			if (!line.qty) flag(__("No quantity"));
 			if (!line.item && !line.uom) flag(__("No unit"));
@@ -375,6 +392,65 @@ class QuoteReview {
 		}
 		this.make_notices();
 		this.refresh_total();
+	}
+
+	// A price found for a line that has none. Using it is the user's choice.
+	make_offer(entry, line) {
+		entry.card.find(".quote-review__offer").remove();
+		const offer = this.draft.offers[line.id];
+		if (!offer || this.draft.status !== "Open") return;
+		const money = (value) => format_currency(value, offer.currency);
+		const box = $(`<div class="quote-review__offer"><div class="quote-review__offer-text">
+			<div></div><div class="quote-review__offer-detail"></div></div></div>`).appendTo(entry.card);
+		const texts = box.find(".quote-review__offer-text > div");
+		const unit = offer.unit ? ` (${offer.unit})` : "";
+		texts.eq(0).text(`${money(offer.price)}${unit}: ${offer.product}`);
+		const when = frappe.datetime.str_to_user(offer.found_on);
+		const bits = [offer.store, __("found {0}", [when]), offer.source === "Store page" ? __("from the store's page") : __("from a search result")];
+		texts.eq(1).text(bits.join(" · "));
+		if (offer.url) $("<a target='_blank' rel='noopener'></a>").attr("href", offer.url).text(__("Open")).appendTo(texts.eq(1).append(" · "));
+		if (offer.note) $('<div class="quote-review__offer-detail"></div>').text(offer.note).appendTo(box.find(".quote-review__offer-text"));
+		const badge = (label) => box.find(".quote-review__offer-text").append(frappe.ui.badge.html({ label, theme: "amber" }));
+		if (!offer.checked) badge(__("Check: not seen in the text that was read"));
+		if (!offer.fresh) badge(__("Old price"));
+		if (!offer.same_unit) badge(__("Check the unit"));
+		const label = offer.markup ? __("Use {0} (with {1}% markup)", [money(offer.rate), offer.markup]) : __("Use {0}", [money(offer.rate)]);
+		frappe.ui.button({ label, size: "sm", onclick: () => this.use_found([line.id]) }).appendTo(box);
+	}
+
+	async use_found(ids) {
+		await this.settle();
+		const { message } = await frappe.call({
+			method: "desk_dictation.quotes.research.use_found", type: "POST",
+			args: { name: this.name, revision: this.draft.revision, lines: JSON.stringify(ids) },
+		});
+		this.show(message);
+	}
+
+	async find_prices() {
+		await this.settle();
+		const { message } = await frappe.call({ method: "desk_dictation.quotes.research.find", type: "POST", args: { name: this.name } });
+		this.show(message);
+		if (!message.started && !message.searching) frappe.show_alert(__("Nothing left to search for"));
+	}
+
+	// Fills in offers without redrawing what is being edited.
+	wait_for_prices() {
+		clearTimeout(this.price_poll);
+		const name = this.name;
+		this.price_poll = setTimeout(async () => {
+			const { message } = await frappe
+				.call({ method: "desk_dictation.quotes.research.progress", type: "GET", args: { name } })
+				.catch(() => ({}));
+			if (this.name !== name) return;
+			if (!message || message.searching) return this.wait_for_prices();
+			Object.assign(this.draft, message);
+			for (const line of this.draft.lines) {
+				const entry = this.lines.find((e) => e.id === line.id);
+				if (entry) this.make_offer(entry, line);
+			}
+			this.make_notices();
+		}, 3000);
 	}
 
 	refresh_total() {

@@ -1,13 +1,16 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["changes", "other_request", "question"],
+  "required": ["changes", "other_request", "question", "find_prices", "price_lines", "price_store"],
   "properties": {
     "question": { "type": ["string", "null"], "description": "Ask only when the change is unclear" },
     "other_request": {
       "type": ["string", "null"],
       "description": "Anything in the text that is not about this draft, in the user's own words"
     },
+    "find_prices": { "type": "boolean", "description": "They asked to look up or research prices" },
+    "price_lines": { "type": "array", "items": { "type": "string" }, "description": "The ids of the lines they meant, empty for all without a price" },
+    "price_store": { "type": ["string", "null"], "description": "The store they named for that, else null" },
     "changes": {
       "type": "array",
       "items": {
@@ -15,7 +18,7 @@
         "additionalProperties": false,
         "required": ["op", "line", "field", "value"],
         "properties": {
-          "op": { "type": "string", "enum": ["set", "set_line", "add_line", "remove_line"] },
+          "op": { "type": "string", "enum": ["set", "set_line", "add_line", "remove_line", "use_found_price"] },
           "line": { "type": ["string", "null"], "description": "The line id. For add_line, a made-up id such as new1" },
           "field": {
             "type": ["string", "null"],

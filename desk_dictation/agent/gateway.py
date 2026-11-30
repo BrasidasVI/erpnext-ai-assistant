@@ -14,6 +14,7 @@ from frappe.utils import now_datetime
 from frappe.utils.response import json_handler
 from werkzeug.wrappers import Response
 
+from desk_dictation import photos
 from desk_dictation.agent import manual
 from desk_dictation.files import make_pdf
 
@@ -52,6 +53,15 @@ MAKE_PDF = {
 		"required": ["doctype", "name"], "additionalProperties": False,
 	},
 	"annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
+}
+GET_PHOTO = {
+	"name": "get_photo",
+	"description": "See one of the photos the user sent with this request. The request says how many there are.",
+	"inputSchema": {
+		"type": "object", "properties": {"number": {"type": "integer", "minimum": 1}},
+		"required": ["number"], "additionalProperties": False,
+	},
+	"annotations": {"readOnlyHint": True},
 }
 # Questions and PDFs are asked for in a new dictation.
 INTAKE_TOOLS = {t["name"]: t for t in (SEARCH_MANUAL, READ_MANUAL, MAKE_PDF)}
@@ -122,7 +132,10 @@ def _task_for_grant(grant: str):
 
 
 def _extra(task) -> dict:
-	return INTAKE_TOOLS if (task.kind or "Intake") == "Intake" else {}
+	tools = dict(INTAKE_TOOLS) if (task.kind or "Intake") == "Intake" else {}
+	if photos.for_task(task):
+		tools["get_photo"] = GET_PHOTO
+	return tools
 
 
 def _tools() -> dict:
@@ -158,6 +171,8 @@ def call_tool(task, name, arguments) -> dict:
 					"Dictation", task.dictation, ["route", "screen_doctype", "screen_name"], as_dict=True
 				)
 				result = _text(value or {})
+			elif name == "get_photo":
+				return _photo(task, arguments.get("number"))
 			elif name == "search_manual":
 				result = _text(manual.search(str(arguments.get("query") or "")[:200]))
 			elif name == "read_manual":
@@ -205,6 +220,17 @@ def _make_pdf(task, arguments) -> dict:
 	if done.get("held"):
 		return _text({"status": "held", "why": "These lines have no price. The user is asked whether to go ahead.", "lines": done["held"]})
 	return _text({"status": "made", "file_name": done["file_name"], "attached_to": [doctype, name]})
+
+
+def _photo(task, number) -> dict:
+	found = photos.for_task(task)
+	if not isinstance(number, int) or not 1 <= number <= len(found):
+		raise Refused("No such photo")
+	try:
+		data = photos.small_copy(found[number - 1].name)
+	except (OSError, SyntaxError):
+		raise Refused("This photo cannot be read") from None
+	return {"content": [{"type": "image", "data": data, "mimeType": "image/jpeg"}], "isError": False}
 
 
 def _run(tool, arguments) -> dict:

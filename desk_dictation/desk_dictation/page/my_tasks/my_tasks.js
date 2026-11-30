@@ -131,7 +131,11 @@ class MyTasks {
 	}
 
 	dismiss(task) {
-		return { label: __("Dismiss"), variant: "ghost", onclick: () => this.act("dismiss", task) };
+		return { label: __("Dismiss"), variant: "ghost", onclick: () => {
+			if (!task.photos) return this.act("dismiss", task);
+			const ask = __("Dismiss this? {0} photo(s) that joined no draft will be deleted and cannot be recovered.", [task.photos]);
+			frappe.confirm(ask, () => this.act("dismiss", task));
+		} };
 	}
 
 	async act(method, task) {

@@ -276,7 +276,7 @@ class RoomReview {
 		if (room.status !== "Open") return;
 		page.set_primary_action(__("Confirm room"), () => this.confirm());
 		page.add_menu_item(__("Discard"), () =>
-			frappe.confirm(__("Discard this room?"), async () => {
+			frappe.confirm(__("Discard this room?") + (this.room.photos.length ? " " + __("{0} photo(s) will be deleted and cannot be recovered.", [this.room.photos.length]) : ""), async () => {
 				await this.settle();
 				await this.call("discard");
 				frappe.set_route("my-tasks");

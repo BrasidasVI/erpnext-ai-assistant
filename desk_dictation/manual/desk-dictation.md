@@ -47,7 +47,8 @@ go ahead anyway. The same check comes up when the Quotation is submitted and whe
 
 On **Confirm** the photos are attached to the Lead or client and to the Quotation, named after their room. They are under
 **Attachments**. A Lead's or Opportunity's photos also go to the Opportunity, Customer or Quotation made from it.
-Photos are private, made smaller when uploaded, and the assistant does not look at them.
+Photos are private and made smaller when uploaded. The assistant can look at the ones sent with a request, so they go
+to the AI company. It never takes prices, quantities or measurements from them.
 
 ## PDFs
 
@@ -64,4 +65,4 @@ Ask "how do I record a deposit?". The answer names the manual page it came from.
 ## What is kept
 
 Recordings are deleted once transcribed. What was said is deleted once the draft or room is confirmed or
-discarded. The records, PDFs and answers stay.
+discarded. Photos are deleted when their draft or room is discarded. The records, PDFs and answers stay.

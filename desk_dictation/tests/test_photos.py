@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import secrets
@@ -7,7 +8,7 @@ from frappe.tests import IntegrationTestCase
 from PIL import Image
 
 from desk_dictation import api, photos
-from desk_dictation.agent import gateway, queue
+from desk_dictation.agent import gateway
 from desk_dictation.quotes import confirm as confirming
 from desk_dictation.quotes import draft as drafts
 from desk_dictation.rooms import room as rooms
@@ -151,9 +152,54 @@ class TestPhotos(IntegrationTestCase):
 		self.assertEqual(len(photos.of("Opportunity", opportunity.name)), 1)
 		self.assertEqual(len(photos.of("Customer", customer.name)), 1)
 
-	def test_the_ai_cannot_see_photos(self):
-		sent = self.send(self.upload())
-		task = frappe.get_doc("Dictation Task", sent["task"])
+	def task(self, sent):
+		return frappe.get_doc("Dictation Task", sent["task"])
+
+	def test_the_ai_sees_only_the_photos_of_its_task(self):
+		other = self.send(self.upload())
+		sent = self.send(self.upload(), self.upload(name="broken.heic"))
+		empty = self.send()
+		frappe.db.commit()  # the gateway reads in its own transaction
+		task = self.task(sent)
+		self.assertEqual(len(photos.for_task(task)), 2)
+		result = gateway.call_tool(task, "get_photo", {"number": 1})
+		image = Image.open(io.BytesIO(base64.b64decode(result["content"][0]["data"])))
+		self.assertEqual((result["content"][0]["type"], image.format, max(image.size)), ("image", "JPEG", 9))
+		for number in (0, 3, -1, "1", None, True and 99):
+			self.assertTrue(gateway.call_tool(task, "get_photo", {"number": number})["isError"], number)
 		for doctype in ("File", "Dictation", "Quote Draft"):
 			self.assertTrue(gateway.call_tool(task, "list_documents", {"doctype": doctype})["isError"], doctype)
-		self.assertNotIn("photo", json.dumps(queue._schema("Intake")).lower())
+		self.assertTrue(gateway.call_tool(self.task(empty), "get_photo", {"number": 1})["isError"])
+		task.kind = "Scope"
+		self.assertTrue(gateway.call_tool(task, "get_photo", {"number": 1})["isError"])
+		self.assertEqual(len(photos.of("Dictation", other["name"])), 1)
+
+	def test_large_photos_are_shrunk_for_the_ai(self):
+		out = io.BytesIO()
+		Image.new("RGB", (3000, 1500), "peru").save(out, "JPEG")
+		file = frappe.get_doc({"doctype": "File", "file_name": "big.jpg", "is_private": 1, "content": out.getvalue()}).insert().name
+		image = Image.open(io.BytesIO(base64.b64decode(photos.small_copy(file))))
+		self.assertEqual(image.size, (1024, 512))
+
+	def test_discarding_deletes_the_photos(self):
+		sent = self.send(self.upload())
+		one, two = drafts.make_drafts(sent["task"], sent["name"], USER, [entry(lines=LINES), entry(lines=LINES, name="Al B")])
+		drafts.discard(one)
+		self.assertEqual((photos.of("Quote Draft", one), len(photos.of("Quote Draft", two))), ([], 1))
+		self.assertTrue(frappe.get_doc("File", photos.of("Quote Draft", two)[0].name).get_content(encodings=[]))
+		room = self.send(self.upload(), room_template="Photo Room")["room"]
+		rooms.discard(room)
+		self.assertEqual(photos.of("Room Walkthrough", room), [])
+
+	def test_discarding_a_quote_deletes_its_rooms_photos(self):
+		sent = self.send(self.upload(), room_template="Photo Room")
+		frappe.db.set_value("Dictation Task", sent["task"], "status", "Done")
+		quote = rooms.confirm(sent["room"], rooms.get(sent["room"])["revision"])["quote_draft"]
+		drafts.discard(quote)
+		self.assertEqual(photos.of("Room Walkthrough", sent["room"]), [])
+
+	def test_dismissing_deletes_photos_that_joined_no_draft(self):
+		sent = self.send(self.upload())
+		frappe.db.set_value("Dictation Task", sent["task"], "status", "Not Available")
+		api.dismiss(sent["task"])
+		self.assertEqual(photos.of("Dictation", sent["name"]), [])

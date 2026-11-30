@@ -236,6 +236,9 @@ def dismiss(task: str):
 	if row.status not in ("Needs Input", "Failed", "Not Available", "Done"):
 		frappe.throw(_("This task cannot be dismissed now"))
 	frappe.db.set_value("Dictation Task", row.name, {"status": "Discarded"})
+	# Photos still on the dictation joined no draft, and the user was told they go too.
+	if not frappe.db.exists("Dictation Task", {"dictation": row.dictation, "status": ("not in", ("Discarded", "Done"))}):
+		pictures.delete("Dictation", row.dictation)
 	clear_finished()
 	return {"status": "Discarded"}
 

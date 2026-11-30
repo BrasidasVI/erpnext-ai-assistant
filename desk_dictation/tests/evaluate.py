@@ -1,5 +1,6 @@
 """Checks the AI against tests/transcripts.json. Run by dev/check-ai.sh on a throwaway site only."""
 
+import io
 import json
 import os
 import re
@@ -32,6 +33,19 @@ def _state() -> list:
 	return out
 
 
+def _photos(case) -> list[str]:
+	"""A picture of some words, as a label or a sign would be."""
+	from PIL import Image, ImageDraw, ImageFont
+
+	if "photo" not in case:
+		return []
+	image, out = Image.new("RGB", (1000, 500), "white"), io.BytesIO()
+	ImageDraw.Draw(image).multiline_text((40, 60), case["photo"], "black", ImageFont.load_default(size=56))
+	image.save(out, "JPEG")
+	file = {"doctype": "File", "file_name": "photo.jpg", "is_private": 1, "content": out.getvalue()}
+	return [frappe.get_doc(file).insert().name]
+
+
 def send():
 	_guard()
 	user = frappe.new_doc("User")
@@ -62,7 +76,7 @@ def send():
 	frappe.set_user(USER)
 	for case in cases():
 		screen = ("Customer", case["screen"]) if case.get("screen") else ("", "")
-		api.send(f"evaluate {case['id']}", case["text"], "/desk", *screen)
+		api.send(f"evaluate {case['id']}", case["text"], "/desk", *screen, photos=json.dumps(_photos(case)))
 	frappe.set_user("Administrator")
 	frappe.db.commit()
 

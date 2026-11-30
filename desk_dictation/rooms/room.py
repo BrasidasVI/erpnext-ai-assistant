@@ -131,6 +131,7 @@ def discard(name: str):
 	doc = load(name, for_update=True)
 	doc.status = "Discarded"
 	store(doc)
+	photos.delete("Room Walkthrough", doc.name)
 	_finish(doc, "Discarded")
 	return {"status": doc.status}
 

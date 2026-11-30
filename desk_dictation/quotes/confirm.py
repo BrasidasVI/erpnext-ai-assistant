@@ -167,6 +167,7 @@ def _make_address(doc):
 			"address_title": (_client_title(doc) or name)[:100],
 			# A client who has an address keeps it for billing; this one is where the work is.
 			"address_type": "Shipping" if existing else "Billing",
+			"is_primary_address": int(not existing),
 			"address_line1": first,
 			"address_line2": rest[:140] or None,
 			"city": doc.city.strip(),
@@ -177,6 +178,18 @@ def _make_address(doc):
 		}
 	)
 	return address.insert()
+
+
+def _billing_address(quotation):
+	linked = frappe.get_all(
+		"Dynamic Link",
+		{"parenttype": "Address", "link_doctype": quotation.quotation_to, "link_name": quotation.party_name}, pluck="parent",
+	)
+	rows = frappe.get_all(
+		"Address", {"name": ("in", linked), "disabled": 0}, ["name", "address_type", "is_primary_address"], order_by="creation"
+	)
+	rows.sort(key=lambda row: (not row.is_primary_address, row.address_type != "Billing", row.address_type == "Shipping"))
+	return rows[0].name if rows else None
 
 
 def _client_title(doc):
@@ -248,8 +261,10 @@ def _make_quotation(doc, lines, address=None) -> str:
 		quotation.append("items", row)
 	quotation.run_method("set_missing_values")
 	if address:
-		field = "shipping_address_name" if address.address_type == "Shipping" else "customer_address"
-		quotation.set(field, address.name)
+		if address.address_type == "Shipping":
+			quotation.shipping_address_name = address.name
+		# With several addresses and none marked as primary, ERPNext would pick any of them.
+		quotation.customer_address = _billing_address(quotation) or address.name
 		quotation.run_method("set_customer_address")
 	# The rates the user reviewed win over anything filled in.
 	for row, line in zip(quotation.items, lines, strict=True):

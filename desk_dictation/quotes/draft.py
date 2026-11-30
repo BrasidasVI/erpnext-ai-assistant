@@ -199,6 +199,9 @@ def discard(name: str):
 	doc = load(name, for_update=True)
 	doc.status = "Discarded"
 	store(doc)
+	photos.delete("Quote Draft", doc.name)
+	for room in frappe.get_all("Room Walkthrough", {"quote_draft": doc.name}, pluck="name"):
+		photos.delete("Room Walkthrough", room)
 	finish_task(doc)
 	return {"next": next_draft(doc)}
 

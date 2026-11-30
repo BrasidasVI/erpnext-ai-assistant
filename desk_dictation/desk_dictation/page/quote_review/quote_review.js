@@ -136,6 +136,12 @@ class QuoteReview {
 		if (draft.busy) this.wait_for_edit();
 	}
 
+	photo_warning() {
+		const { photos, room_photos } = this.draft;
+		const count = photos.length + room_photos.reduce((sum, room) => sum + room.photos.length, 0);
+		return count ? " " + __("{0} photo(s) will be deleted and cannot be recovered.", [count]) : "";
+	}
+
 	make_photos() {
 		const { draft } = this;
 		const box = this.body.find(".dd-photo-group");
@@ -331,7 +337,7 @@ class QuoteReview {
 		for (const room of draft.rooms) page.add_menu_item(room.title, () => frappe.set_route("room-review", room.name));
 		page.add_menu_item(__("Add a room"), () => window.desk_dictation?.estimate());
 		page.add_menu_item(__("Discard"), () =>
-			frappe.confirm(__("Discard this draft? Nothing has been created from it."), async () => {
+			frappe.confirm(__("Discard this draft? Nothing has been created from it.") + this.photo_warning(), async () => {
 				await this.settle();
 				this.go((await this.call("discard")).next);
 			})

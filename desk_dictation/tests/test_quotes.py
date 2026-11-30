@@ -169,7 +169,12 @@ class TestQuotes(IntegrationTestCase):
 		other = frappe.get_doc("Quotation", self.confirm(name)["quotation"])
 		self.assertEqual(other.customer_address, address.name)
 		self.assertIn("9 Lake Rd", other.shipping_address)
-		self.assertEqual(count(), 2)
+		# Even when nothing is marked as primary.
+		frappe.db.set_value("Address", address.name, "is_primary_address", 0)
+		for where in ({"address": "9 Lake Rd", "city": "Canmore"}, {"address": "3 Hill St", "city": "Banff"}):
+			[name] = self.make(entry("estimate", **existing, **where))
+			self.assertEqual(frappe.db.get_value("Quotation", self.confirm(name)["quotation"], "customer_address"), address.name)
+		self.assertEqual(count(), 3)
 
 	def test_address_without_a_city_is_kept_as_a_comment(self):
 		[name] = self.make(entry("lead", lines=[], address="12 Elm St"))

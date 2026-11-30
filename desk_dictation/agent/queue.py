@@ -10,6 +10,7 @@ import frappe
 import jsonschema
 from frappe.utils import now_datetime
 
+from desk_dictation import photos
 from desk_dictation.agent import manual
 from desk_dictation.quotes.draft import apply_edit, draft_for_ai, make_drafts
 from desk_dictation.retention import clear_finished
@@ -94,6 +95,7 @@ def _claim():
 		"prompt": (HERE / FILES[kind][0]).read_text() + rules.for_prompt(),
 		"schema": _schema(kind),
 	}
+	job["photos"] = len(photos.for_task(row))
 	if kind == "Edit":
 		job["draft"] = draft_for_ai(row.quote_draft)
 	elif kind == "Room":

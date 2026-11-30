@@ -1,9 +1,11 @@
 """Photos. ERPNext's own upload and File records hold them; this only moves them along with the work.
 
 On the tablet -> a private File -> the dictation, room or quote draft -> the Lead or client and the Quotation.
-The copies share one file on disk. The AI cannot see them.
+The copies share one file on disk. The AI sees a smaller copy of the ones sent with its own task.
 """
 
+import base64
+import io
 import json
 from pathlib import Path
 
@@ -105,6 +107,40 @@ def carry_over(doc, method=None):
 	for doctype, name in SOURCES[doc.doctype](doc):
 		if doctype in ("Lead", "Opportunity") and name and frappe.has_permission(doctype, "read", doc=name):
 			copy(of(doctype, name), doc.doctype, doc.name)
+
+
+def delete(doctype: str, name: str):
+	for photo in of(doctype, name):
+		frappe.delete_doc("File", photo.name, ignore_permissions=True)
+
+
+# --- for the assistant -----------------------------------------------------
+
+MAX_AI = 10
+AI_SIDE = 1024
+
+
+def for_task(task) -> list[dict]:
+	"""What came with this task, and nothing else."""
+	where = {
+		"Intake": ("Dictation", task.dictation),
+		"Edit": ("Quote Draft", task.quote_draft),
+		"Room": ("Room Walkthrough", task.room),
+	}.get(task.kind or "Intake")
+	return of(*where)[:MAX_AI] if where and where[1] else []
+
+
+def small_copy(file: str) -> str:
+	"""The photo as a small JPEG, in base64."""
+	from PIL import Image, ImageOps
+
+	with Image.open(io.BytesIO(frappe.get_doc("File", file).get_content(encodings=[]))) as image:
+		image.draft("RGB", (AI_SIDE, AI_SIDE))
+		image = ImageOps.exif_transpose(image).convert("RGB")
+		image.thumbnail((AI_SIDE, AI_SIDE))
+		out = io.BytesIO()
+		image.save(out, "JPEG", quality=75)
+	return base64.b64encode(out.getvalue()).decode()
 
 
 # --- pages -----------------------------------------------------------------

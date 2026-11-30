@@ -529,7 +529,9 @@ must match its prices, revisions, signature, photos.
 Built on ERPNext's own upload (`upload_file`, with its Optimize) and File records. Photos wait on the tablet until
 uploaded, then attach to the dictation, room or quote draft, and on Confirm to the Lead or client and the Quotation,
 named after their room. **Add photos** is also on Lead, Opportunity, Customer, Quotation and Project. A Lead's or
-Opportunity's photos follow it. The AI cannot see them. Optimize fits a landscape photo in 1024 x 768 and keeps no
+Opportunity's photos follow it. The AI sees up to 10 sent with a
+request, through `get_photo` (a 1024 px copy), as context only. They are deleted when their draft or room is discarded.
+Optimize fits a landscape photo in 1024 x 768 and keeps no
 original; the size is a question for him. Captions and "use in proposal" wait for the proposal answers.
 
 In the app it is called **AI Assistant**; the repo, code and record types keep the name Desk Dictation.

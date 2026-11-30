@@ -7,6 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, strip_html
 
+from desk_dictation import photos
 from desk_dictation.quotes.prices import add_prices
 from desk_dictation.retention import clear_finished
 
@@ -57,6 +58,7 @@ def make_drafts(task: str, dictation: str, owner: str, tasks: list[dict]) -> lis
 		if doc.owner != owner:
 			doc.db_set("owner", owner, update_modified=False)
 		names.append(doc.name)
+	photos.to_drafts(dictation, names)
 	return names
 
 
@@ -123,6 +125,8 @@ def view(doc) -> dict:
 		text="\n\n".join(text for text in [*_said(doc), *rooms["said"]] if text),
 		rooms=rooms["rooms"],
 		open_items=rooms["open_items"],
+		photos=photos.of("Quote Draft", doc.name),
+		room_photos=[{"title": t, "photos": p} for t, p in photos.for_quote(doc.name) if t],
 		changed=[c["path"] for c in last_edit] if last_edit else [],
 		busy=bool(busy_edit(doc.name)),
 		edit=task,

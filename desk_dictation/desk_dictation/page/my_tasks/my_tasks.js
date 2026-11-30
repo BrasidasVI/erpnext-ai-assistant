@@ -72,18 +72,18 @@ class MyTasks {
 			actions: [{ label: __("Review"), onclick: () => frappe.set_route("quote-review", d.name) }],
 		}));
 		this.section(__("Working on it"), of("Queued", "Processing"), (t) => ({
-			title: t.summary || __("New dictation"),
+			title: t.summary || __("New request"),
 			detail: t.status === "Queued" ? __("Waiting for the assistant") : __("Working it out"),
 		}));
 		this.section(__("Not done"), of("Failed"), (t) => ({
-			title: t.summary || __("Dictation"),
+			title: t.summary || __("Request"),
 			detail: t.error,
 			actions: [{ label: __("Try again"), onclick: () => this.act("retry", t) }, this.dismiss(t)],
 		}));
 		const mixed = partly.filter((t) => t.items.every((i) => i.available));
 		this.section(__("Done, with a draft to review"), mixed, (t) => ({ ...this.finished(t), title: t.summary }));
 		this.section(__("Not available yet"), [...of("Not Available"), ...partly.filter((t) => !mixed.includes(t))], (t) => ({
-			title: t.status === "Not Available" && t.items.length < 2 ? t.summary : __("{0} requests in one dictation", [t.items.length]),
+			title: t.status === "Not Available" && t.items.length < 2 ? t.summary : __("{0} requests", [t.items.length]),
 			items: t.status === "Not Available" && t.items.length < 2 ? [] : t.items,
 			bodies: this.finished(t).bodies,
 			actions: [...this.finished(t).actions, ...(t.status === "Not Available" ? [this.dismiss(t)] : [])],
@@ -97,7 +97,7 @@ class MyTasks {
 	finished(task) {
 		const made = task.files.filter((f) => !f.held);
 		return {
-			title: task.summary,
+			title: task.summary || __("Request"),
 			detail: [...made.map((f) => f.file_name), frappe.datetime.str_to_user(task.creation)].join(" · "),
 			bodies: task.answers.map(window.__dd_files.answer_body),
 			actions: made.flatMap((f) => window.__dd_files.file_actions(task, f)),
@@ -123,6 +123,9 @@ class MyTasks {
 				));
 			}
 			body.append(bodies);
+			if (row.photos) {
+				actions.unshift({ label: __("{0} photo(s)", [row.photos]), variant: "ghost", onclick: () => frappe.set_route("Form", "Dictation", row.dictation) });
+			}
 			for (const action of actions) frappe.ui.button(action).appendTo(card.find(".my-tasks__actions"));
 		}
 	}

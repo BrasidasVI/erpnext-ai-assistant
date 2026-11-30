@@ -100,6 +100,10 @@ class RoomReview {
 					<div class="room-review__heading">${__("What you said")}</div>
 					<div class="room-review__text"></div>
 				</div>
+				<div class="frappe-card">
+					<div class="room-review__heading">${__("Photos")}</div>
+					<div class="dd-photo-group"></div>
+				</div>
 			</div>
 			<div class="room-review__main">
 				<div class="room-review__filter" role="group" aria-label="${__("Show")}"></div>
@@ -126,6 +130,10 @@ class RoomReview {
 			this.make_row(answer, card);
 		}
 		const locked = room.busy || room.status !== "Open";
+		window.__dd_photos.strip({
+			box: this.body.find(".dd-photo-group")[0], doctype: "Room Walkthrough", name: room.name, photos: room.photos,
+			locked: room.status !== "Open", on_change: (photos) => (this.room.photos = photos),
+		});
 		this.body.find(".room-review__sections, .frappe-card.room-review__card").prop("inert", locked);
 		this.body.find(".room-review__sections").toggleClass("room-review__locked", Boolean(room.busy));
 		this.make_actions();

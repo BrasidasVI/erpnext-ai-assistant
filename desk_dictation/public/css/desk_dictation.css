@@ -75,3 +75,19 @@
 .dd-answer-note { margin-top: var(--spacing); font-size: var(--text-sm); color: var(--ink-gray-6); }
 .dd-answer-note a { text-decoration: underline; }
 @media (pointer: coarse) { .dd-file .es-button { min-height: 44px; } }
+
+/* Photos. Also on the review pages. */
+.dd-photos { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 2); }
+.dd-photos[hidden] { display: none; }
+.dd-waiting-photos { max-height: 168px; margin-top: calc(var(--spacing) * 2); overflow-y: auto; }
+.dd-photo { position: relative; width: 76px; height: 76px; overflow: hidden; border-radius: var(--radius); background: var(--surface-gray-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.dd-photo img { width: 100%; height: 100%; object-fit: cover; }
+.dd-photo-bad { outline: 2px solid var(--ink-red-3, #e03636); }
+.dd-photo .dd-photo-remove { position: absolute; top: 2px; right: 2px; border-radius: var(--radius-full); }
+.dd-photo-group { display: grid; gap: calc(var(--spacing) * 2); justify-items: start; }
+.dd-photo-group .dd-photo img { cursor: pointer; }
+.dd-topics-edit .dd-waiting-photos { display: none; }
+@media (pointer: coarse) {
+	.dd-photo { width: 104px; height: 104px; }
+	.dd-photo .dd-photo-remove, .dd-photo-group > .es-button { min-width: 44px; min-height: 44px; }
+}

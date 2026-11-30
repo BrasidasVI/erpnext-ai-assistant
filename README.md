@@ -1,6 +1,6 @@
 # Desk Dictation
 
-A custom Frappe app that adds voice dictation to ERPNext. Record or type, review, Send. An
+A custom Frappe app that adds voice dictation to ERPNext. In the app it is called **AI Assistant**. Record or type, review, Send. An
 optional assistant works out the task and prepares leads and quotes. Nothing is created until you Confirm. See [plans/voice-assistant.md](plans/voice-assistant.md). Finished
 plans move to `plans/completed/`.
 

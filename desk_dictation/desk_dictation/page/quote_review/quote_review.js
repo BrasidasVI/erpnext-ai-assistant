@@ -113,6 +113,10 @@ class QuoteReview {
 					<div class="quote-review__text"></div>
 				</div>
 				<div class="quote-review__notices"></div>
+				<div class="frappe-card">
+					<div class="quote-review__heading">${__("Photos")}</div>
+					<div class="dd-photo-group"></div>
+				</div>
 			</div>
 			<div class="quote-review__main">
 				<div class="frappe-card quote-review__contact"></div>
@@ -120,6 +124,7 @@ class QuoteReview {
 				<div class="quote-review__total"></div>
 			</div>`);
 		this.body.find(".quote-review__text").text(draft.text || "").parent().toggle(Boolean(draft.text));
+		this.make_photos();
 		this.make_contact();
 		draft.lines.forEach((line) => this.make_line(line));
 		this.make_notices();
@@ -129,6 +134,21 @@ class QuoteReview {
 		// Control values settle over the next ticks; those are not user edits.
 		setTimeout(() => (this.loading = false), 300);
 		if (draft.busy) this.wait_for_edit();
+	}
+
+	make_photos() {
+		const { draft } = this;
+		const box = this.body.find(".dd-photo-group");
+		for (const room of draft.room_photos) {
+			$('<div class="quote-review__heading"></div>').text(room.title).insertBefore(box);
+			const node = $("<div class='dd-photo-group'></div>").insertBefore(box)[0];
+			window.__dd_photos.strip({ box: node, photos: room.photos, locked: true });
+		}
+		if (draft.room_photos.length) $('<div class="quote-review__heading"></div>').text(__("Other photos")).insertBefore(box);
+		window.__dd_photos.strip({
+			box: box[0], doctype: "Quote Draft", name: draft.name, photos: draft.photos, locked: draft.status !== "Open",
+			on_change: (photos) => (this.draft.photos = photos),
+		});
 	}
 
 	make_contact() {

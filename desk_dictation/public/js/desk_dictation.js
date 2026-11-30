@@ -50,21 +50,23 @@
 			frappe.ui.button.html({ icon, label, css_class, size: "md", ...opts });
 		root.innerHTML = `
 			${button_html("mic", "", "dd-button", {
-				variant: "solid", title: __("Open dictation box"), attrs: { "aria-expanded": "false", "aria-controls": "dd-panel" },
+				variant: "solid", title: __("Open AI Assistant"), attrs: { "aria-expanded": "false", "aria-controls": "dd-panel" },
 			})}
 			<div class="dd-panel" id="dd-panel"><div class="dd-inner">
 				<div class="dd-head">
-					<label class="control-label" for="dd-text">${__("Dictate or type")}</label>
+					<label class="control-label" for="dd-text">${__("AI Assistant")}</label>
 					${button_html("clipboard-list", __("Build estimate"), "dd-build", { size: "sm", attrs: { "aria-expanded": "false" } })}
 					${button_html("list-checks", __("My Tasks"), "dd-tasks", { variant: "ghost", size: "sm" })}
 				</div>
 				<div class="dd-estimate" hidden></div>
 				<div class="dd-question" hidden></div>
 				<div class="dd-result" hidden></div>
-				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences"></textarea>
+				<textarea id="dd-text" class="dd-text form-control" rows="4" autocapitalize="sentences" placeholder="${__("Dictate or type")}"></textarea>
+				<div class="dd-photos dd-waiting-photos" hidden></div>
 				<div class="dd-status" role="status"></div>
 				<div class="dd-actions">
 					${button_html("mic", __("Record"), "dd-record")}
+					${button_html("camera", __("Photos"), "dd-add-photos")}
 					${button_html("refresh-cw", __("Try again"), "dd-retry")}
 					${button_html("", __("Clear"), "dd-clear", { variant: "ghost" })}
 					${button_html("", __("Answer later"), "dd-later", { variant: "ghost" })}
@@ -80,6 +82,8 @@
 			".dd-later", ".dd-tasks", ".dd-question", ".dd-head label", ".dd-build", ".dd-estimate",
 		].map($);
 		const result_box = $(".dd-result");
+		const photo_box = $(".dd-waiting-photos");
+		const add_photos = $(".dd-add-photos");
 		review.hidden = later.hidden = true;
 		const set_face = (element, icon, label) => {
 			element.querySelector("svg").outerHTML = frappe.utils.icon(icon, "sm", "", "", "", true);
@@ -142,7 +146,7 @@
 		function toggle_box() {
 			const open = root.classList.toggle("dd-open");
 			button.setAttribute("aria-expanded", String(open));
-			button.title = open ? __("Close dictation box") : __("Open dictation box");
+			button.title = open ? __("Close AI Assistant") : __("Open AI Assistant");
 			button.setAttribute("aria-label", button.title);
 			set_face(button, on_open_face());
 			layout();
@@ -168,13 +172,17 @@
 		let busy = ""; // "send" while sending
 		let estimating = false; // the topics for a room are open
 		let rec = null; // the recorder, made below
+		let photos = null; // made below
 
 		function refresh() {
 			store.set(DRAFT(), text.value);
 			const { recording, starting } = rec.state;
 			const waiting = rec.waiting(DRAFT());
 			later.disabled = Boolean(recording || starting || busy);
-			send.disabled = Boolean(recording || starting || busy || waiting) || !text.value.trim() || (estimating && !estimate.room);
+			const pictures = asking ? 0 : photos.waiting(DRAFT()) + photos.bad(DRAFT());
+			add_photos.hidden = Boolean(asking);
+			add_photos.disabled = Boolean(busy);
+			send.disabled = Boolean(recording || starting || busy || waiting || pictures) || !text.value.trim() || (estimating && !estimate.room);
 			clear.disabled = Boolean(recording || starting || busy);
 			record.disabled = Boolean(busy || starting);
 			build.disabled = Boolean(asking);
@@ -218,11 +226,12 @@
 			text.value = store.get(DRAFT()) || "";
 			question.hidden = later.hidden = !task;
 			question.textContent = task?.question || "";
-			label.textContent = task ? __("Your answer") : __("Dictate or type");
+			label.textContent = task ? __("Your answer") : __("AI Assistant");
 			if (task && estimating) set_estimating(false);
 			show_send();
 			review.hidden = true;
 			say("");
+			show_photos();
 			refresh();
 			layout();
 		}
@@ -282,7 +291,10 @@
 		clear.addEventListener("click", () => {
 			const waiting = rec.waiting(DRAFT());
 			if (waiting && !window.confirm(__("Delete the recording that is not transcribed yet?"))) return;
+			const pictures = photos.of(DRAFT()).length;
+			if (pictures && !window.confirm(__("Remove {0} photo(s) too?", [pictures]))) return;
 			rec.clear(DRAFT());
+			photos.clear(DRAFT());
 			text.value = "";
 			if (!asking) store.set(ID, "");
 			say("");
@@ -296,6 +308,8 @@
 			// The same id and text are saved once, however often this is sent.
 			const task = asking;
 			const room = estimating && !task ? estimate.room : null;
+			const draft_key = DRAFT();
+			const pictures = task ? [] : photos.ready(draft_key);
 			let saved = {};
 			if (!task) {
 				try { saved = JSON.parse(store.get(ID)) || {}; } catch { /* none */ }
@@ -316,7 +330,8 @@
 				await page?.before_dictation();
 				const reply = task
 					? await call("answer", new URLSearchParams({ task: task.name, turn: task.turn, text: sent }))
-					: await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen, room_template: room?.name || "" }));
+					: await call("send", new URLSearchParams({ client_id: saved.id, text: sent, ...screen, room_template: room?.name || "", photos: JSON.stringify(pictures) }));
+				photos.sent(draft_key, pictures);
 				text.value = "";
 				if (task) {
 					set_asking(null);
@@ -363,7 +378,7 @@
 					return follow(dictation, since);
 				}
 				following = null;
-				if (rec.state.recording || rec.state.starting || busy || asking || text.value.trim() || rec.waiting(DRAFT())) return; // do not talk over a new dictation
+				if (rec.state.recording || rec.state.starting || busy || asking || text.value.trim() || rec.waiting(DRAFT()) || photos.of(DRAFT()).length) return; // do not talk over a new dictation
 				drafts = result?.drafts || [];
 				rooms = (result?.rooms || []).map((r) => r.name);
 				const tasks = result?.tasks || [];
@@ -449,6 +464,7 @@
 			refresh();
 		}
 		let was_waiting = false;
+		let photo_said = false;
 		rec = window.__dd_recorder({
 			user,
 			async transcribe(audio) {
@@ -479,9 +495,36 @@
 		});
 		retry.addEventListener("click", () => rec.retry());
 		window.addEventListener("beforeunload", (event) => {
-			if (rec.unsafe()) event.preventDefault();
+			if (rec.unsafe() || photos.unsafe()) event.preventDefault();
+		});
+		// --- photos -----------------------------------------------------------
+		function show_photos() {
+			if (asking) photo_box.hidden = true;
+			else photos.show(photo_box, DRAFT());
+		}
+		photos = window.__dd_photos.queue({
+			user,
+			on_change() {
+				show_photos();
+				const left = photos.waiting(DRAFT());
+				if (!asking && !rec.state.recording && !rec.waiting(DRAFT()) && !busy) {
+					if (left && photos.state.error) say(`${__("{0} photo(s) not uploaded yet.", [left])} ${__("They are kept on this device.")}`);
+					else if (left) say(__("Uploading {0} photo(s)…", [left]));
+					else if (photos.bad(DRAFT())) say(__("Remove the photo that could not be uploaded: {0}", [photos.of(DRAFT()).find((r) => r.problem).problem]));
+					else if (photo_said) say("");
+					photo_said = Boolean(left);
+				}
+				refresh();
+				layout();
+			},
+		});
+		add_photos.addEventListener("click", async () => {
+			const draft_key = DRAFT();
+			const files = await window.__dd_photos.pick();
+			if (files.length) photos.add(draft_key, files);
 		});
 		rec.recover();
+		photos.recover();
 
 		// Stop Frappe shortcuts and open dialogs from taking over the box.
 		// Nothing here cancels the event, so typing and pasting behave normally.

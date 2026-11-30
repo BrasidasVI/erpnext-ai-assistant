@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from desk_dictation import photos as pictures
 from desk_dictation.agent.queue import NOT_AVAILABLE, enqueue
 from desk_dictation.files import make_pdf
 from desk_dictation.providers import SpeechConfig, TranscriptionError, get_provider
@@ -67,7 +68,8 @@ def transcribe():
 
 @frappe.whitelist(methods=["POST"])
 def send(
-	client_id: str, text: str, route: str = "", screen_doctype: str = "", screen_name: str = "", room_template: str = ""
+	client_id: str, text: str, route: str = "", screen_doctype: str = "", screen_name: str = "", room_template: str = "",
+	photos: str = "[]",
 ):
 	"""Save the reviewed text and queue it if the assistant is on. Sending a client_id again is harmless."""
 	_require_desk_user()
@@ -97,16 +99,20 @@ def send(
 		frappe.clear_messages()
 		return _sent(name)
 	room = rooms.make(room_template, doc.name, text).name if room_template else None
+	mine = {"name": screen_name, "owner": frappe.session.user, "status": "Open"}
+	on_room = not room and screen_doctype == "Room Walkthrough" and frappe.db.get_value("Room Walkthrough", mine)
+	on_draft = not room and screen_doctype == "Quote Draft" and frappe.db.get_value("Quote Draft", mine)
+	if uploads := json.loads(photos or "[]"):
+		target = ("Room Walkthrough", room or on_room) if room or on_room else ("Quote Draft", on_draft)
+		pictures.claim(uploads, *(target if target[1] else ("Dictation", doc.name)))
 	if frappe.get_cached_doc("Dictation Settings").assistant_enabled:
-		mine = {"name": screen_name, "owner": frappe.session.user, "status": "Open"}
-		if not room and screen_doctype == "Room Walkthrough" and frappe.db.get_value("Room Walkthrough", mine):
-			room = screen_name
-		draft = screen_name if screen_doctype == "Quote Draft" else None
+		room = room or on_room or None
+		draft = on_draft
 		if room:
 			task = enqueue(doc.name, kind="Room", room=room)
 			if room_template:
 				frappe.db.set_value("Room Walkthrough", room, "dictation_task", task)
-		elif draft and frappe.db.get_value("Quote Draft", mine):
+		elif draft:
 			enqueue(doc.name, kind="Edit", quote_draft=draft)
 		else:
 			enqueue(doc.name)
@@ -139,6 +145,7 @@ def _task_view(task) -> dict:
 	turn = len(json.loads(task.conversation or "[]"))
 	shown = ("name", "dictation", "kind", "status", "summary", "question", "error", "quote_draft", "room", "creation")
 	return {**{k: task.get(k) for k in shown}, "items": items, "turn": turn,
+		"photos": len(pictures.of("Dictation", task.dictation)) if (task.kind or "Intake") == "Intake" else 0,
 		"files": json.loads(task.files or "[]"), "answers": json.loads(task.answers or "[]")}
 
 

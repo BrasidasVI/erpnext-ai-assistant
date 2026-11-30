@@ -524,11 +524,15 @@ his answers too. ERPNext has no proposal record: its manual treats a shared Quot
 (with templates) is the nearest other record. To settle: what it contains, whether it is made from a quotation and
 must match its prices, revisions, signature, photos.
 
-### Photos (proposed)
+### Photos
 
-Use ERPNext's own uploader and files, not new upload code. Tested from this app on 2026-11-29: photos only, several
-at once, private, full size, with no record open; and returned to the page without uploading while offline.
-Added here: attach on Confirm, captions and rooms, links to later records, resize for print.
+Built on ERPNext's own upload (`upload_file`, with its Optimize) and File records. Photos wait on the tablet until
+uploaded, then attach to the dictation, room or quote draft, and on Confirm to the Lead or client and the Quotation,
+named after their room. **Add photos** is also on Lead, Opportunity, Customer, Quotation and Project. A Lead's or
+Opportunity's photos follow it. The AI cannot see them. Optimize fits a landscape photo in 1024 x 768 and keeps no
+original; the size is a question for him. Captions and "use in proposal" wait for the proposal answers.
+
+In the app it is called **AI Assistant**; the repo, code and record types keep the name Desk Dictation.
 
 ### Phase 9: actions on existing records
 

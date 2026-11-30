@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, cint, escape_html, flt, nowdate, strip_html
 
+from desk_dictation import photos
 from desk_dictation.quotes import draft as drafts
 from desk_dictation.quotes.prices import list_price
 
@@ -49,6 +50,7 @@ def confirm(name: str, revision: int, create_anyway: bool = False, unpriced_ok: 
 	address = _make_address(doc)
 	if doc.outcome != "Lead only":
 		doc.quotation = _make_quotation(doc, lines, address)
+	photos.to_records(doc)
 	doc.status = "Confirmed"
 	drafts.store(doc)
 	drafts.finish_task(doc)

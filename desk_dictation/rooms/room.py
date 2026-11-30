@@ -7,6 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, strip_html
 
+from desk_dictation import photos
 from desk_dictation.quotes import draft as drafts
 from desk_dictation.retention import clear_finished
 from desk_dictation.rooms import questions, rules
@@ -64,6 +65,7 @@ def view(doc) -> dict:
 	out = {k: doc.get(k) for k in ("name", "status", "title", "template", "notes", "said", "revision", "quote_draft")}
 	out.update(
 		answers=answers, conflicts=rules.conflicts(answers), busy=bool(busy(doc.name)), task=task,
+		photos=photos.of("Room Walkthrough", doc.name),
 		changed=json.loads(doc.changed or "[]"), can_undo=bool(doc.before_edit),
 	)
 	return out

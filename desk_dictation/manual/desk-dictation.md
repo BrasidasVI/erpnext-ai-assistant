@@ -1,6 +1,6 @@
 ---
-title: "Desk Dictation help: dictate, My Tasks, build estimate, quotes, PDF"
-description: "How to use the dictation box, My Tasks, Build estimate, Review Quote and PDFs. This app is not part of ERPNext, so ERPNext's manual does not mention it."
+title: "AI Assistant help: dictate, My Tasks, build estimate, quotes, photos, PDF"
+description: "How to use the AI Assistant: dictation, My Tasks, Build estimate, Review Quote, photos and PDFs. This app is not part of ERPNext, so ERPNext's manual does not mention it."
 ---
 
 ## Dictate or type
@@ -15,14 +15,14 @@ Say who and what: "Quote for Jordan Lee, twenty deck boards". If a record is ope
 
 ## My Tasks
 
-Tap **My Tasks** in the dictation box. It lists questions to answer, rooms and quotes to review, finished
+Tap **My Tasks** in the AI Assistant box. It lists questions to answer, rooms and quotes to review, finished
 work, PDFs and answers, and anything that did not work. **Try again** repeats a task that failed.
 
 ## Leads and quotes
 
 1. Dictate the lead or quote. A draft appears in **My Tasks** under **Ready to review**.
 2. Tap **Review**. Correct anything. Prices come from the price list; the assistant never makes them up.
-3. To change it by voice, open the dictation box on that page and say the change. **Undo** reverses it.
+3. To change it by voice, open the AI Assistant box on that page and say the change. **Undo** reverses it.
 4. Tap **Confirm**. Only now are the Lead and the draft Quotation made. The Quotation is not submitted or sent.
 
 An address is saved with the lead or client when it has a street and a city. If the client already has a
@@ -33,15 +33,26 @@ go ahead anyway. The same check comes up when the Quotation is submitted and whe
 
 ## Build estimate
 
-1. Tap **Build estimate** in the dictation box and choose a room.
+1. Tap **Build estimate** in the AI Assistant box and choose a room.
 2. Tap **Record** and talk through the topics in any order, then **Send**.
 3. Under **Rooms to review**, check each answer. Tap **Confirm room**. Its lines are added to the estimate.
 4. Use **Add a room** for the next one. **Edit topics** changes a room's topics.
 
+## Photos
+
+- **With a dictation:** tap **Photos** next to **Record**, take or choose photos, then **Send**. They join the room or draft
+  that the dictation makes. With no connection they stay on this device until they upload.
+- **While reviewing:** tap **Add photos** on the room or quote.
+- **On a saved record:** open the Lead, Opportunity, Customer, Quotation or Project and tap **Add photos**.
+
+On **Confirm** the photos are attached to the Lead or client and to the Quotation, named after their room. They are under
+**Attachments**. A Lead's or Opportunity's photos also go to the Opportunity, Customer or Quotation made from it.
+Photos are private, made smaller when uploaded, and the assistant does not look at them.
+
 ## PDFs
 
 Say "make a PDF of the quote for Jordan Lee". The record must already exist. When it is done, tap **Open PDF** in
-the dictation box or in **My Tasks**.
+the AI Assistant box or in **My Tasks**.
 
 The file is also attached to the record: open the record and look under **Attachments**. Every PDF made is in the
 **File** list as well. Dictating it again after the record changes makes a new file; the old one stays.

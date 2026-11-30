@@ -65,7 +65,7 @@
 		body.append(text("div", "dd-answer-text", answer.text));
 		if (!answer.covered) body.append(text("div", "dd-answer-note", __("The manual does not fully cover this. Check it before relying on it.")));
 		for (const page of answer.pages) {
-			const line = text("div", "dd-answer-note", page.url ? `${__("From the ERPNext manual")}: ` : `${__("From this app's help")}: `);
+			const line = text("div", "dd-answer-note", page.url ? `${__("From the ERPNext manual")}: ` : `${__("From the AI Assistant help")}: `);
 			if (page.url) {
 				const link = text("a", "", page.title);
 				Object.assign(link, { href: page.url, target: "_blank", rel: "noopener" });

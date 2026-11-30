@@ -23,10 +23,10 @@
 	}
 
 	// Opens the tablet's own camera or gallery.
-	function pick() {
+	function pick(accept = "image/*") {
 		return new Promise((resolve) => {
 			const input = document.createElement("input");
-			Object.assign(input, { type: "file", accept: "image/*", multiple: true });
+			Object.assign(input, { type: "file", accept, multiple: true });
 			input.className = "dd-photo-input";
 			input.style.display = "none";
 			document.body.append(input);
@@ -41,12 +41,12 @@
 	}
 
 	// What Frappe's own uploader sends. target: {doctype, docname} of a saved record, or nothing.
-	async function upload(file, target = {}) {
+	async function upload(file, target = {}, optimize = true) {
 		const body = new FormData();
 		body.append("file", file, file.name || "photo.jpg");
 		body.append("is_private", "1");
 		body.append("folder", "Home/Attachments");
-		if (file.size > 200 * 1024) body.append("optimize", "1");
+		if (optimize && file.size > 200 * 1024 && file.type.startsWith("image/")) body.append("optimize", "1");
 		for (const [key, value] of Object.entries(target)) body.append(key, value);
 		const response = await fetch("/api/method/upload_file", {
 			method: "POST", headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json" }, body,

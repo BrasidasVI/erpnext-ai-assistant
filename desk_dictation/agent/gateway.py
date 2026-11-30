@@ -112,7 +112,7 @@ def mcp():
 	elif method == "ping":
 		body["result"] = {}
 	elif method == "tools/list":
-		body["result"] = {"tools": [t.definition() for t in _tools().values()] + [SCREEN_TOOL, *_extra(task).values()]}
+		body["result"] = {"tools": _listed(task)}
 	elif method == "tools/call" and isinstance(params, dict):
 		body["result"] = call_tool(task, params.get("name"), params.get("arguments") or {})
 	else:
@@ -126,14 +126,20 @@ def _task_for_grant(grant: str):
 	return frappe.db.get_value(
 		"Dictation Task",
 		{"grant_hash": hash_grant(grant), "status": "Processing", "grant_expires": (">", now_datetime())},
-		["name", "owner", "dictation", "kind", "quote_draft", "room", "input", "conversation"],
+		["name", "owner", "dictation", "kind", "quote_draft", "room", "receipt", "input", "conversation"],
 		as_dict=True,
 	)
 
 
+def _listed(task) -> list:
+	if task.kind in ("Price", "Receipt"):
+		return list(_extra(task).values())
+	return [t.definition() for t in _tools().values()] + [SCREEN_TOOL, *_extra(task).values()]
+
+
 def _extra(task) -> dict:
 	tools = dict(INTAKE_TOOLS) if (task.kind or "Intake") == "Intake" else {}
-	if photos.for_task(task):
+	if photos.for_task(task) or task.kind == "Receipt":
 		tools["get_photo"] = GET_PHOTO
 	return tools
 
@@ -146,7 +152,7 @@ def _tools() -> dict:
 
 def call_tool(task, name, arguments) -> dict:
 	tools = _tools()
-	if task.kind == "Price":
+	if task.kind == "Price" or (task.kind == "Receipt" and name != "get_photo"):
 		return _error("This tool is not available")
 	if name != "get_screen_context" and name not in tools and name not in _extra(task):
 		return _error("This tool is not available")
@@ -225,11 +231,16 @@ def _make_pdf(task, arguments) -> dict:
 
 
 def _photo(task, number) -> dict:
-	found = photos.for_task(task)
+	if task.kind == "Receipt":
+		from desk_dictation import receipts
+
+		found = receipts.images(task.receipt)
+	else:
+		found = photos.for_task(task)
 	if not isinstance(number, int) or not 1 <= number <= len(found):
 		raise Refused("No such photo")
 	try:
-		data = photos.small_copy(found[number - 1].name)
+		data = receipts.image(task.receipt, number) if task.kind == "Receipt" else photos.small_copy(found[number - 1].name)
 	except (OSError, SyntaxError):
 		raise Refused("This photo cannot be read") from None
 	return {"content": [{"type": "image", "data": data, "mimeType": "image/jpeg"}], "isError": False}

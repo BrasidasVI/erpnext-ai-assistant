@@ -179,13 +179,17 @@ def my_tasks():
 		"Dictation Task", {**mine, "status": ("not in", ("Discarded", *open_statuses)), "files": ("like", '%"held"%')},
 		TASK_FIELDS, order_by="creation desc", limit=20,
 	)
-	return {"held": [_task_view(t) for t in held], "tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
+	receipts = frappe.get_all(
+		"Store Receipt", {**mine, "status": ("in", ("Needs Review", "Not a Receipt"))},
+		["name", "store", "total", "receipt_date", "status", "problems", "creation"], order_by="creation desc", limit=50,
+	)
+	return {"receipts": receipts, "held": [_task_view(t) for t in held], "tasks": [_task_view(t) for t in waiting], "drafts": drafts, "rooms": rooms_open, "partly": partly, "done": [_task_view(t) for t in done]}
 
 
 def _own_task(name: str):
 	"""The task, locked, if it belongs to this user."""
 	_require_desk_user()
-	fields = ["name", "owner", "status", "kind", "quote_draft", "room", "dictation", "question", "conversation"]
+	fields = ["name", "owner", "status", "kind", "quote_draft", "room", "receipt", "dictation", "question", "conversation"]
 	row = frappe.db.get_value("Dictation Task", name, fields, as_dict=True, for_update=True)
 	if not row or row.owner != frappe.session.user:
 		frappe.throw(_("Not found"), frappe.DoesNotExistError)
@@ -197,6 +201,8 @@ def _requeue(row, **values):
 		frappe.throw(_("This room is already finished, so it cannot be changed here"))
 	if row.kind in ("Edit", "Scope", "Price") and frappe.db.get_value("Quote Draft", row.quote_draft, "status") != "Open":
 		frappe.throw(_("This quote is already finished, so it cannot be changed here"))
+	if row.kind == "Receipt":
+		frappe.db.set_value("Store Receipt", row.receipt, "status", "Reading")
 	values.update(status="Queued", attempts=0, question=None, error=None, grant_hash=None)
 	frappe.db.set_value("Dictation Task", row.name, values)
 	return {"name": row.dictation, "task": row.name}
@@ -238,7 +244,7 @@ def dismiss(task: str):
 		frappe.throw(_("This task cannot be dismissed now"))
 	frappe.db.set_value("Dictation Task", row.name, {"status": "Discarded"})
 	# Photos still on the dictation joined no draft, and the user was told they go too.
-	if not frappe.db.exists("Dictation Task", {"dictation": row.dictation, "status": ("not in", ("Discarded", "Done"))}):
+	if row.dictation and not frappe.db.exists("Dictation Task", {"dictation": row.dictation, "status": ("not in", ("Discarded", "Done"))}):
 		pictures.delete("Dictation", row.dictation)
 	clear_finished()
 	return {"status": "Discarded"}

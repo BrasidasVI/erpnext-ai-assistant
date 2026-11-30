@@ -406,7 +406,7 @@ class QuoteReview {
 		const unit = offer.unit ? ` (${offer.unit})` : "";
 		texts.eq(0).text(`${money(offer.price)}${unit}: ${offer.product}`);
 		const when = frappe.datetime.str_to_user(offer.found_on);
-		const bits = [offer.store, __("found {0}", [when]), offer.source === "Store page" ? __("from the store's page") : __("from a search result")];
+		const bits = [offer.store, __("found {0}", [when]), { "Store page": __("from the store's page"), "Google Shopping": __("from Google Shopping"), Receipt: __("paid, on a receipt") }[offer.source] || __("from a search result")];
 		texts.eq(1).text(bits.join(" · "));
 		if (offer.url) $("<a target='_blank' rel='noopener'></a>").attr("href", offer.url).text(__("Open")).appendTo(texts.eq(1).append(" · "));
 		if (offer.note) $('<div class="quote-review__offer-detail"></div>').text(offer.note).appendTo(box.find(".quote-review__offer-text"));

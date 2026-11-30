@@ -37,7 +37,7 @@ class MyTasks {
 		this.timer = setTimeout(() => this.load(), working ? 3000 : 20000);
 	}
 
-	show({ held, tasks, drafts, rooms, partly, done }) {
+	show({ receipts, held, tasks, drafts, rooms, partly, done }) {
 		this.body.empty();
 		const of = (...statuses) => tasks.filter((t) => statuses.includes(t.status));
 		this.section(__("Questions for you"), of("Needs Input"), (t) => ({
@@ -59,6 +59,11 @@ class MyTasks {
 				...window.__dd_files.file_actions(task, file, (what) => what === "made" && this.load()),
 				...(task.status === "Done" ? [this.dismiss(task)] : []),
 			],
+		}));
+		this.section(__("Receipts to check"), receipts, (r) => ({
+			title: r.status === "Not a Receipt" ? __("Not a receipt") : [r.store || __("Unknown store"), r.total ? format_currency(r.total) : ""].filter(Boolean).join(" · "),
+			detail: r.problems ? r.problems.split("\n").join(" · ") : frappe.datetime.str_to_user(r.receipt_date || r.creation),
+			actions: [{ label: __("Check"), onclick: () => window.__dd_my_tasks.go("Form", "Store Receipt", r.name) }],
 		}));
 		this.section(__("Rooms to review"), rooms, (r) => ({
 			title: r.title,
@@ -91,6 +96,23 @@ class MyTasks {
 		if (!this.body.children().length) {
 			$('<div class="my-tasks__empty"></div>').text(__("Nothing is waiting for you")).appendTo(this.body);
 		}
+	}
+
+	// Photos or a PDF of one receipt.
+	async add_receipt() {
+		const files = await window.__dd_photos.pick("image/*,application/pdf");
+		if (!files.length) return;
+		frappe.show_alert(__("Uploading the receipt…"));
+		try {
+			const done = [];
+			// Kept sharp: small print has to stay readable.
+			for (const file of files) done.push((await window.__dd_photos.upload(file, {}, false)).name);
+			await frappe.call({ method: "desk_dictation.receipts.add", type: "POST", args: { uploads: JSON.stringify(done) } });
+			frappe.show_alert({ message: __("Receipt added. It will show here when it has been read."), indicator: "green" });
+		} catch (error) {
+			if (error?.message) frappe.msgprint({ title: __("Receipt not added"), message: frappe.utils.escape_html(error.message), indicator: "red" });
+		}
+		this.load();
 	}
 
 	finished(task) {
@@ -156,6 +178,7 @@ class TaskSheet {
 				<div class="dd-sheet-title">${__("My Tasks")}</div><div class="dd-sheet-tools"></div></div>
 			<div class="dd-sheet-body"></div></div>`).appendTo(document.body);
 		const tools = this.node.find(".dd-sheet-tools");
+		frappe.ui.button({ label: __("Add receipt"), icon: "receipt-text", variant: "ghost", onclick: () => this.tasks.add_receipt() }).appendTo(tools);
 		frappe.ui.button({ label: __("All tasks"), variant: "ghost", onclick: () => this.leave(() => frappe.set_route("List", "Dictation Task")) }).appendTo(tools);
 		frappe.ui.button({ icon: "chevron-down", label: __("Hide"), onclick: () => this.close() }).appendTo(tools);
 		this.tasks = new MyTasks(this.node.find(".dd-sheet-body"));

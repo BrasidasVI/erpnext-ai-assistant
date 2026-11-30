@@ -130,14 +130,14 @@ def for_task(task) -> list[dict]:
 	return of(*where)[:MAX_AI] if where and where[1] else []
 
 
-def small_copy(file: str) -> str:
+def small_copy(file: str, side=AI_SIDE) -> str:
 	"""The photo as a small JPEG, in base64."""
 	from PIL import Image, ImageOps
 
 	with Image.open(io.BytesIO(frappe.get_doc("File", file).get_content(encodings=[]))) as image:
-		image.draft("RGB", (AI_SIDE, AI_SIDE))
+		image.draft("RGB", (side, side))
 		image = ImageOps.exif_transpose(image).convert("RGB")
-		image.thumbnail((AI_SIDE, AI_SIDE))
+		image.thumbnail((side, side))
 		out = io.BytesIO()
 		image.save(out, "JPEG", quality=75)
 	return base64.b64encode(out.getvalue()).decode()

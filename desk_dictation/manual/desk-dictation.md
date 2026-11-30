@@ -63,6 +63,18 @@ On **Confirm** the photos are attached to the Lead or client and to the Quotatio
 Photos are private and made smaller when uploaded. The assistant can look at the ones sent with a request, so they go
 to the AI company. It never takes prices, quantities or measurements from them.
 
+## Receipts
+
+Tap **Add receipt** in My Tasks and take a photo or choose a PDF. Use one receipt at a time, with all its pages. Emailed
+receipts arrive by themselves once email is set up. Under **Receipts to check**, compare the lines with the picture, correct
+anything, and tap **Confirm**. **Check These** lists sums that do not add up and possible copies. The prices paid are saved
+under **Setup > Found Prices** and are preferred over prices from the web. The receipt shows web prices and draft quotations
+that differ.
+
+To receive them by email: make an **Email Account** with incoming mail for a mailbox used only for receipts, set
+**Append To** to Store Receipt, then set **Emailed receipts belong to** in **Assistant Settings**. Forward receipts to it, for
+example with a Gmail filter.
+
 ## PDFs
 
 Say "make a PDF of the quote for Jordan Lee". The record must already exist. When it is done, tap **Open PDF** in

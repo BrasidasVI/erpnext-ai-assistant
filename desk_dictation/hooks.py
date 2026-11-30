@@ -41,5 +41,8 @@ add_to_apps_screen = [
 	}
 ]
 
-# Frappe runs this once a day.
-scheduler_events = {"daily": ["desk_dictation.retention.clear_finished"]}
+# Once a day, and every five minutes for receipts that were emailed.
+scheduler_events = {
+	"daily": ["desk_dictation.retention.clear_finished"],
+	"cron": {"*/5 * * * *": ["desk_dictation.receipts.pick_up"]},
+}

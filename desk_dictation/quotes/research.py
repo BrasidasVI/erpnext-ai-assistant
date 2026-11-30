@@ -13,6 +13,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_datetime, now_datetime, strip_html
 
 from desk_dictation.quotes import draft as drafts
+from desk_dictation.quotes import shopping
 
 MAX_LINES = 12
 WAITING = ("Queued", "Processing")
@@ -25,7 +26,11 @@ def settings():
 
 def words(text: str) -> set:
 	text = re.sub(r"(\d)\s*[x×]\s*(?=\d)", r"\1x", (text or "").lower())
-	return {w for w in re.findall(r"[a-z0-9./]+", text) if w not in STOP and w.strip("./")}
+	# Receipts and stores shorten these.
+	text = re.sub(r"pressure[\s-]*treated", "pt", text)
+	text = re.sub(r"(\d)\s*-?(inch|in|feet|foot|ft|pack|pk|pcs|pc|ct)\b", r"\1 ", text)
+	found = {w.strip("./") for w in re.findall(r"[a-z0-9./]+", text)}
+	return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found if w and w not in STOP}
 
 
 def match_key(text: str) -> str:
@@ -37,7 +42,7 @@ def _fresh(row) -> bool:
 	return days > 0 and get_datetime(row["found_on"]) > now_datetime() - timedelta(days=days)
 
 
-FIELDS = ["name", "product", "asked_for", "store", "price", "currency", "unit", "found_on", "source", "checked", "url", "note", "item"]
+FIELDS = ["name", "product", "asked_for", "store", "price", "currency", "unit", "found_on", "source", "checked", "url", "note", "item", "receipt", "times_checked"]
 
 
 def candidates(line: dict, limit=5) -> list[dict]:
@@ -63,9 +68,10 @@ def exact(line: dict):
 	if line.get("item"):
 		filters.insert(0, {"item": line["item"]})
 	for found in filters:
-		rows = frappe.get_all("Found Price", found, FIELDS, order_by="found_on desc", limit=1)
-		if rows and _fresh(rows[0]):
-			return rows[0]
+		rows = [r for r in frappe.get_all("Found Price", found, FIELDS, order_by="found_on desc", limit=20) if _fresh(r)]
+		if rows:
+			# What was really paid beats what was read on the web.
+			return next((r for r in rows if r.source == "Receipt"), rows[0])
 
 
 def priced_lines(doc) -> list[dict]:
@@ -117,8 +123,76 @@ def start(name: str, owner: str, asked=False, store=None, only=None) -> int:
 	request = {"lines": [{"id": l["id"], "description": l["description"] or l["item"], "unit": l["uom"]} for l in left],
 		"store": (store or "")[:140]}
 	task = enqueue(doc.dictation, kind="Price", quote_draft=name, text=json.dumps(request), owner=owner)
-	frappe.db.set_value("Dictation Task", task, "summary", _("Looking up {0} price(s)").format(len(left)))
+	values = {"summary": _("Looking up {0} price(s)").format(len(left))}
+	if shopping.available() or any(_old_page(line) for line in left):
+		# Not offered to the runner until the quick lookups are done.
+		values["status"] = "Processing"
+		frappe.enqueue("desk_dictation.quotes.research.prepare", queue="default", task=task, enqueue_after_commit=True)
+	frappe.db.set_value("Dictation Task", task, values)
 	return len(left)
+
+
+def _old_page(line: dict):
+	"""A saved price that is out of date, from a store page that can be read again."""
+	key = match_key(line["description"])
+	rows = frappe.get_all("Found Price", {"match_key": key, "source": "Store page"}, FIELDS, order_by="found_on desc", limit=1) if key else []
+	return rows[0] if rows and rows[0].url else None
+
+
+def prepare(task: str):
+	"""Re-read saved pages and ask Google Shopping. Then the AI only has to choose, or search for what is left."""
+	row = frappe.db.get_value("Dictation Task", task, ["status", "input", "quote_draft"], as_dict=True)
+	if not row or row.status != "Processing":
+		return
+	try:
+		request, left = json.loads(row.input), []
+		for line in request["lines"]:
+			old = None if request["store"] else _old_page(line)
+			price = old and shopping.page_price(old.url, old.currency)
+			if price:
+				record = _record({**old, "price": price}, line, "Store page", True)
+				_offer(row.quote_draft, line["id"], record)
+				continue
+			query = f"{line['description']} {request['store']}".strip()
+			line["shopping"] = shopping.search(query)
+			left.append(line)
+			frappe.db.commit()
+		request["lines"] = left
+		values = {"input": json.dumps(request), "status": "Queued"}
+		if not left:
+			values.update(status="Done", summary=_("Saved prices checked again"))
+		frappe.db.set_value("Dictation Task", task, values)
+	except Exception:
+		frappe.db.rollback()
+		frappe.db.set_value("Dictation Task", task, "status", "Queued")
+		frappe.log_error(title="Price lookup")
+
+
+def _offer(draft: str, line_id: str, record: str):
+	found = json.loads(frappe.db.get_value("Quote Draft", draft, "found", for_update=True) or "{}")
+	frappe.db.set_value("Quote Draft", draft, "found", json.dumps({**found, line_id: record}), update_modified=False)
+
+
+def _record(entry: dict, line: dict, source: str, checked: bool, found_on=None, **more) -> str:
+	"""Save a price. The same price from the same place only gets a new time; a different one is a new entry."""
+	text = lambda field, limit: strip_html(str(entry.get(field) or ""))[:limit]
+	url, price, found_on = str(entry.get("url") or "")[:500], flt(entry["price"], 2), found_on or now_datetime()
+	store = text("store", 140) or urlsplit(url).netloc
+	if source != "Receipt":
+		same = {"match_key": match_key(line["description"]), "store": store, "source": source, "url": url}
+		last = frappe.get_all("Found Price", same, ["name", "price", "times_checked"], order_by="found_on desc", limit=1)
+		if last and flt(last[0].price, 2) == price:
+			values = {"found_on": found_on, "checked": int(checked), "times_checked": cint(last[0].times_checked) + 1}
+			frappe.db.set_value("Found Price", last[0].name, values)
+			return last[0].name
+	return frappe.get_doc(
+		{
+			"doctype": "Found Price", "product": text("product", 140) or line["description"][:140], "asked_for": line["description"],
+			"store": store, "price": price, "currency": entry["currency"], "unit": text("unit", 140), "found_on": found_on,
+			"source": source, "checked": int(checked), "url": url, "note": text("note", 500), "match_key": match_key(line["description"]),
+			"times_checked": 1, **more,
+		}
+	).insert(ignore_permissions=True).name
 
 
 def for_ai(request: str) -> dict:
@@ -153,21 +227,21 @@ def complete(name: str, request: str, prices: list[dict]) -> int:
 			if entry["record"] in [r.name for r in candidates(line)]:
 				found[line["id"]], count = entry["record"], count + 1
 			continue
+		if entry["shopping"] is not None:
+			# Only the choice is the AI's: the price, store and link are as Google listed them.
+			listed = line.get("shopping") or []
+			if 0 <= entry["shopping"] < len(listed):
+				row = listed[entry["shopping"]]
+				chosen = {**row, "product": row["title"], "url": row["link"], "currency": currency, "unit": entry["unit"], "note": entry["note"]}
+				found[line["id"]], count = _record(chosen, line, "Google Shopping", True), count + 1
+			continue
 		price, url = flt(entry["price"]), str(entry["url"] or "")
 		parts = urlsplit(url)
 		if not 0 < price < 100_000 or parts.scheme != "https" or not parts.netloc or entry["currency"] != currency:
 			continue
-		text = lambda field, limit: strip_html(str(entry[field] or ""))[:limit]
-		record = frappe.get_doc(
-			{
-				"doctype": "Found Price", "product": text("product", 140) or line["description"][:140], "asked_for": line["description"],
-				"store": text("store", 140) or parts.netloc, "price": flt(price, 2), "currency": currency, "unit": text("unit", 140),
-				"found_on": now_datetime(), "source": "Store page" if entry["source"] == "page" else "Search result",
-				"checked": int(entry.get("seen") is True), "url": url[:500], "note": text("note", 500),
-				"match_key": match_key(line["description"]),
-			}
-		).insert(ignore_permissions=True)
-		found[line["id"]], count = record.name, count + 1
+		source = "Store page" if entry["source"] == "page" else "Search result"
+		found[line["id"]] = _record(entry, line, source, entry.get("seen") is True)
+		count += 1
 	doc.db_set("found", json.dumps(found), update_modified=False)
 	return count
 

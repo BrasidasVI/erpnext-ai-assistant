@@ -1,6 +1,7 @@
 import json
 import secrets
 from datetime import timedelta
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -18,7 +19,7 @@ OTHER = "dd-prices-other@example.com"
 
 def found(line, **kwargs):
 	return {"line": line, "record": None, "product": "PT 2x10x8", "store": "Home Depot", "price": 25.48, "currency": "CAD",
-		"unit": "each", "url": "https://www.homedepot.ca/p/1", "source": "search", "note": None, **kwargs}
+		"unit": "each", "url": "https://www.homedepot.ca/p/1", "source": "search", "note": None, "shopping": None, **kwargs}
 
 
 class TestPrices(IntegrationTestCase):
@@ -116,6 +117,32 @@ class TestPrices(IntegrationTestCase):
 		self.assertFalse(saved["fresh"])
 		self.finish(job, found(self.line(third), record=saved["record"], price=None))
 		self.assertFalse(drafts.get(third)["offers"][self.line(third)]["fresh"])
+
+	def test_google_shopping_comes_first_and_only_the_choice_is_the_ais(self):
+		listed = [{"title": "PT 2x10x8", "store": "Rona", "price": 24.1, "link": "https://g.ca/1"}]
+		with patch.object(research.shopping, "available", return_value=True), patch.object(research.shopping, "search", return_value=listed), \
+			patch.object(frappe, "enqueue") as later:
+			name = self.draft()
+			self.assertEqual(queue._claim(prices=True), {})  # not before the lookups are done
+			self.assertTrue(drafts.get(name)["searching"])
+			research.prepare(later.call_args.kwargs["task"])
+		job = queue._claim(prices=True)
+		self.assertEqual(json.loads(job["text"])["lines"][0]["shopping"], listed)
+		line = self.line(name)
+		self.finish(job, found(line, shopping=0, price=1.0, store="Fake", url="https://fake.ca"), found(line, shopping=7))
+		offer = drafts.get(name)["offers"][line]
+		self.assertEqual((offer["price"], offer["store"], offer["source"], offer["checked"]), (24.1, "Rona", "Google Shopping", 1))
+
+	def test_saved_page_is_read_again_without_ai(self):
+		name = self.draft()
+		self.finish(queue._claim(prices=True), found(self.line(name), source="page", currency=research._currency()))
+		frappe.db.set_value("Found Price", {"store": "Home Depot"}, "found_on", now_datetime() - timedelta(days=40))
+		with patch.object(research.shopping, "page_price", return_value=26.0), patch.object(frappe, "enqueue") as later:
+			again = self.draft()
+			research.prepare(later.call_args.kwargs["task"])
+		self.assertEqual(queue._claim(prices=True), {})
+		self.assertEqual(drafts.get(again)["offers"][self.line(again)]["price"], 26.0)
+		self.assertEqual(frappe.db.count("Found Price"), 2)
 
 	def test_bad_results_are_dropped(self):
 		name = self.draft("Post one", "Post two")

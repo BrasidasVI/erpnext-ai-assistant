@@ -544,6 +544,13 @@ beside other work. Each price keeps its store, link, time, unit and whether it c
 the runner checks that the number was in the text it read. A found price is a cost: it is offered, with an optional
 markup, and used only when the user says so.
 
+With a SerpApi key, Google Shopping is asked first and the AI only picks from its results. A saved store page is read
+again by plain code (robots.txt, public addresses only, one clear price in its product data). The same price again only
+gets a new time; a different one is a new entry. Store Receipts (photo, PDF or email through ERPNext's own Email Account)
+are read by the AI, checked by arithmetic, confirmed by the user, and saved as prices paid, which win. The AI reads a
+receipt with no access but its pictures. OpenAI's Gmail connection was not used: nothing confirms it works unattended in
+`codex exec`, and it would open the whole mailbox.
+
 Tested 2026-11-29: Home Depot Canada, Rona, Home Hardware and Canac refuse automated page reads, also in a plain
 Playwright browser; Timber Mart opens. Blocks are not worked around. Ideas: price from a screenshot or
 receipt, importing supplier price files.

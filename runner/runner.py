@@ -188,7 +188,7 @@ def work(job: dict):
 	prompt = ""
 	if "draft" in job:
 		prompt = "The draft:\n<draft>\n" + json.dumps(job["draft"]) + "\n</draft>\n"
-	prompt += "Lines to price:\n" + job["text"] if job.get("web") else "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
+	prompt += "Lines to price:\n" + job["text"] if job.get("web") else "The receipt's text, if it has any:\n<receipt>\n" + job["text"] + "\n</receipt>" if job.get("kind") == "Receipt" else "Dictated text:\n<dictation>\n" + job["text"] + "\n</dictation>"
 	if job.get("photos"):
 		prompt += f"\nPhotos sent with it: {job['photos']}. See them with get_photo, numbered from 1."
 	for turn in job.get("conversation") or []:

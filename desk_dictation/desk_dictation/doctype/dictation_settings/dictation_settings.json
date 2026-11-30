@@ -18,7 +18,13 @@
   "price_stores",
   "price_area",
   "price_days",
-  "price_markup"
+  "price_markup",
+  "serpapi_key",
+  "serpapi_limit",
+  "serpapi_used",
+  "receipts_section",
+  "receipts_user",
+  "receipts_from"
  ],
  "fields": [
   {
@@ -117,11 +123,46 @@
    "label": "Markup on found prices",
    "default": "0",
    "description": "Found prices are what the store charges you"
+  },
+  {
+   "fieldname": "serpapi_key",
+   "fieldtype": "Password",
+   "label": "SerpApi key",
+   "description": "Looks prices up in Google Shopping. Line descriptions are sent to SerpApi"
+  },
+  {
+   "fieldname": "serpapi_limit",
+   "fieldtype": "Int",
+   "label": "SerpApi searches a month, at most",
+   "default": "250"
+  },
+  {
+   "fieldname": "serpapi_used",
+   "fieldtype": "Data",
+   "label": "SerpApi searches used",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receipts_section",
+   "fieldtype": "Section Break",
+   "label": "Receipts"
+  },
+  {
+   "fieldname": "receipts_user",
+   "fieldtype": "Link",
+   "label": "Emailed receipts belong to",
+   "options": "User"
+  },
+  {
+   "fieldname": "receipts_from",
+   "fieldtype": "Small Text",
+   "label": "Accept emailed receipts only from",
+   "description": "Addresses or domains, one per line. Blank accepts any sender"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-30 04:00:00.000000",
+ "modified": "2026-11-30 08:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk Dictation",
  "name": "Dictation Settings",

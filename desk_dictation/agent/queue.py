@@ -31,6 +31,7 @@ FILES = {
 	"Room": ("prompt_room.md", "schema_room.json"),
 	"Scope": ("prompt_scope.md", "schema_scope.json"),
 	"Price": ("prompt_price.md", "schema_price.json"),
+	"Receipt": ("prompt_receipt.md", "schema_receipt.json"),
 }
 
 
@@ -38,9 +39,9 @@ def _schema(kind: str) -> dict:
 	return json.loads((HERE / FILES[kind][1]).read_text())
 
 
-def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None) -> str:
+def enqueue(dictation: str, kind="Intake", quote_draft=None, text=None, owner=None, room=None, receipt=None) -> str:
 	doc = frappe.new_doc("Dictation Task")
-	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room})
+	doc.update({"dictation": dictation, "status": "Queued", "kind": kind, "quote_draft": quote_draft, "input": text, "room": room, "receipt": receipt})
 	if owner:
 		doc.owner = owner
 	return doc.insert(ignore_permissions=True).name
@@ -71,7 +72,7 @@ def _claim(prices=False):
 
 	now = now_datetime()
 	rows = frappe.db.sql(
-		"""select name, owner, dictation, attempts, kind, quote_draft, room, input, conversation from `tabDictation Task`
+		"""select name, owner, dictation, attempts, kind, quote_draft, room, receipt, input, conversation from `tabDictation Task`
 		where (status = 'Queued' or (status = 'Processing' and grant_expires < %s))
 		and (ifnull(kind, '') = 'Price') = %s order by creation limit 1 for update skip locked""",
 		(now, int(prices)),
@@ -103,8 +104,13 @@ def _claim(prices=False):
 	if kind == "Price":
 		# No grant: text from the web never meets a tool that reads ERPNext.
 		job.update(text=json.dumps(research.for_ai(row.input)), conversation=[], prompt=(HERE / FILES[kind][0]).read_text(), web=True)
+	job["kind"] = kind
 	job.update(models.choice(row.owner))
 	job["photos"] = len(photos.for_task(row))
+	if kind == "Receipt":
+		from desk_dictation import receipts
+
+		job.update(prompt=(HERE / FILES[kind][0]).read_text(), photos=len(receipts.images(row.receipt)))
 	if kind == "Edit":
 		job["draft"] = draft_for_ai(row.quote_draft)
 	elif kind == "Room":
@@ -130,6 +136,8 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		frappe.throw("Not permitted", frappe.PermissionError)
 	if error or not result:
 		_update(task, status="Failed", error=(error or "No result")[:500], grant_hash=None)
+		if row.kind == "Receipt":
+			frappe.db.set_value("Store Receipt", row.receipt, "status", "Failed")
 		return {"status": "Failed"}
 	try:
 		if len(result) > 100_000:
@@ -149,6 +157,14 @@ def _complete(task: str, grant: str, result: str | None = None, error: str | Non
 		asked = len(json.loads(row.input)["lines"])
 		_update(task, status="Done", summary=f"Prices found for {count} of {asked} line(s)", result=json.dumps(data, indent=1), grant_hash=None)
 		return {"status": "Done"}
+	if row.kind == "Receipt":
+		from desk_dictation import receipts
+
+		receipts.complete(row.receipt, data, row.input or "")
+		status = frappe.db.get_value("Store Receipt", row.receipt, "status")
+		summary = f"Receipt: {data['store'] or 'unknown store'}" if data["is_receipt"] else "Not a receipt"
+		_update(task, status="Done", summary=summary[:140], result=None, grant_hash=None)
+		return {"status": status}
 	if row.kind == "Room":
 		return _complete_room(task, row, data)
 	if row.kind == "Scope":

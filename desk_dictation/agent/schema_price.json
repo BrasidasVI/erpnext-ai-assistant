@@ -13,6 +13,7 @@
         "required": [
           "line",
           "record",
+          "shopping",
           "product",
           "store",
           "price",
@@ -88,6 +89,13 @@
               "string",
               "null"
             ]
+          },
+          "shopping": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The position, from 0, of the Google Shopping result to use, else null"
           }
         }
       }

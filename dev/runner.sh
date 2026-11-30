@@ -13,6 +13,7 @@ if [ "${1:-}" = --serve ]; then
 fi
 
 . "$(dirname "$0")/common.sh"
+[ -z "${DEPLOYED:-}" ] || { echo "The runner is in a container here. See: deploy/status.sh" >&2; exit 1; }
 if [ -z "${RUNNER_TOKEN:-}" ]; then
 	RUNNER_TOKEN=$(openssl rand -hex 32)
 	echo "RUNNER_TOKEN=$RUNNER_TOKEN" >> .env

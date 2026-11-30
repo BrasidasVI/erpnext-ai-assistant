@@ -8,3 +8,4 @@ node_modules/
 sites/
 backups/
 models/
+backup.env

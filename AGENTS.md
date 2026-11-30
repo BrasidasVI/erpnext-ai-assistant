@@ -1,4 +1,4 @@
-# AI Assistant for ERPNext (repo: desk-dictation)
+# AI Assistant for ERPNext (repo: erpnext-ai-assistant)
 
 A custom Frappe app installed beside stock ERPNext. In the app it is called **AI Assistant**. Read `plans/voice-assistant.md` for
 design and decisions, `TODO.md` for what is left.
@@ -30,6 +30,7 @@ dev/test.sh            # all tests on a throwaway site, about 2-10 minutes
 dev/check-ai.sh        # fixed requests through the real AI; run after changing a prompt, schema or tool
 dev/runner.sh          # registers the runner token on the site and starts the runner in this terminal
 dev/runner.sh --serve  # starts an already configured runner without Docker access
+deploy/setup.sh        # on the machine it is used on: backups, starts after a reboot, isolated runner (deploy/README.md)
 ```
 
 ## Apply every code update to the local site

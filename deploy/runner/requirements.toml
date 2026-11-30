@@ -1,0 +1,14 @@
+# Codex cannot run commands or open files here. Nothing the app or a page says can turn these back on.
+[features]
+shell_tool = false
+unified_exec = false
+view_image = false
+apps = false
+plugins = false
+hooks = false
+multi_agent = false
+browser_use = false
+browser_use_external = false
+in_app_browser = false
+computer_use = false
+image_generation = false

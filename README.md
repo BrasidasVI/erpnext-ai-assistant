@@ -16,7 +16,8 @@ dev/update-manual.py      # refresh the copy of ERPNext's manual
 dev/down.sh              # stop (--delete also erases data and the model)
 ```
 
-Use made-up data only. The Administrator password is in `dev/.env`.
+Use made-up data only, unless `deploy/setup.sh` has run ([deploy/README.md](deploy/README.md)). The Administrator password is in
+`dev/.env`.
 
 ## Speech model
 

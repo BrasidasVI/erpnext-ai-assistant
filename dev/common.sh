@@ -12,6 +12,9 @@ elif docker info --format '{{json .Runtimes}}' | grep -q nvidia; then COMPOSE_FI
 elif [ -e /dev/nvidia-uvm ]; then COMPOSE_FILE+=:compose.gpu-direct.yaml
 fi
 
+# deploy/setup.sh has run here.
+[ -z "${DEPLOYED:-}" ] || COMPOSE_FILE+=:../deploy/compose.yaml
+
 # A throwaway site with a company, for tests.
 SITE=ddtest
 bench() { docker compose exec -T backend bench "$@"; }

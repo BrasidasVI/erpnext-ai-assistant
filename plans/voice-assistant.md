@@ -34,7 +34,7 @@ An estimate is an ERPNext **Quotation**. No new estimate record type is needed.
 - **AI provider:** text has to go to one, or the assistant cannot work. Each business uses its own supported sign-in.
 - **Transcripts are deleted once the review is confirmed.** They only lead to the records, which stay.
 
-Working name: `desk-dictation` (app module `desk_dictation`). Plans live in this repo: active ones
+Working name: `erpnext-ai-assistant` (app module `desk_dictation`). Plans live in this repo: active ones
 in `plans/`, finished ones in `plans/completed/`.
 
 ## Workflow

@@ -1,0 +1,60 @@
+# Added to dev/compose.yaml once deploy/setup.sh has run: everything starts again after a restart,
+# and the AI runner is in a container of its own. Same site, same data.
+x-up: &up
+  restart: unless-stopped
+
+services:
+  configurator:
+    restart: "no"
+  backend: *up
+  websocket: *up
+  worker: *up
+  scheduler: *up
+  stt: *up
+  db: *up
+  redis-cache: *up
+
+  # Keeps queued work over a restart.
+  redis-queue:
+    <<: *up
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - queue:/data
+
+  frontend:
+    <<: *up
+    networks: [default, ai]
+
+  # Only sees ERPNext's web address and the internet: no database, no site files, nothing of this machine.
+  runner:
+    <<: *up
+    build:
+      context: ..
+      dockerfile: deploy/runner/Dockerfile
+      args:
+        CODEX_VERSION: ${CODEX_VERSION:-0.172.0}
+    environment:
+      ERP_URL: http://frontend:8080
+      RUNNER_PROVIDER: codex
+      RUNNER_TOKEN: ${RUNNER_TOKEN-}
+      RUNNER_MODELS: ${RUNNER_MODELS-}
+      RUNNER_MODEL: ${RUNNER_MODEL-}
+      RUNNER_EFFORT: ${RUNNER_EFFORT:-medium}
+      CODEX_ACCESS_TOKEN: ${CODEX_ACCESS_TOKEN-}
+    networks: [ai]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 2g
+    tmpfs: ["/tmp:mode=1777"]
+    volumes:
+      - codex:/codex
+    depends_on: [frontend]
+
+networks:
+  ai:
+
+volumes:
+  queue:
+  codex:

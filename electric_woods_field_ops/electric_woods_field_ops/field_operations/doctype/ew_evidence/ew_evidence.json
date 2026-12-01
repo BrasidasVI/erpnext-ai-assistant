@@ -1,0 +1,48 @@
+{
+ "doctype": "DocType",
+ "module": "Field Operations",
+ "name": "EW Evidence",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "file_url",
+   "label": "Private photograph or document",
+   "fieldtype": "Attach",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "caption",
+   "label": "Caption",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "in_report",
+   "label": "Include in report",
+   "fieldtype": "Check",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "question_id",
+   "label": "Related photograph question ID",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "photo_markup",
+   "fieldtype": "Long Text",
+   "label": "Photo markup",
+   "hidden": 1
+  }
+ ],
+ "field_order": [
+  "file_url",
+  "caption",
+  "in_report",
+  "question_id",
+  "photo_markup"
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

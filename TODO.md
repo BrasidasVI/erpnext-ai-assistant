@@ -100,3 +100,9 @@ By hand, because it can interrupt the business's email. Write it as a checklist 
 
 Running Python from the AI, changing system structure, users and permissions, entering passwords and keys, public chat, choosing
 AI providers in the app, code editing by voice, parent and child quote lines.
+
+## Field Operations pilot
+
+- Bathroom Walkthrough R03 is active on the isolated site. Perform a physical phone walkthrough and approve access and deployment separately. See `electric_woods_field_ops/DEVELOPMENT.md`.
+
+Field Operations pilot room photos support colored pen strokes and text labels. The app stores markup separately from the original private attachment.

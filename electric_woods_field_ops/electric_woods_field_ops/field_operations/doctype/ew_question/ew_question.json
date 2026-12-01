@@ -1,0 +1,89 @@
+{
+ "doctype": "DocType",
+ "module": "Field Operations",
+ "name": "EW Question",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "question_id",
+   "label": "Stable question ID",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "section",
+   "label": "Section",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "category",
+   "label": "Capture category",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "options": "Existing Conditions\nProposed Conditions\nScope of Work\nUnresolved Items\nSupporting Documentation"
+  },
+  {
+   "fieldname": "wording",
+   "label": "Question",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "Answer type",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "Short text\nLong text\nCheckbox\nMultiple selection\nSingle selection\nDropdown\nMeasurement\nDate\nYes / No / NA / Unknown\nPhotograph"
+  },
+  {
+   "fieldname": "choices",
+   "label": "Options (one per line)",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "mandatory",
+   "label": "Required",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "depends_id",
+   "label": "Show when this earlier question ID matches",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "depends_value",
+   "label": "Matching answer",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "guidance",
+   "label": "Help text",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "scope_action",
+   "label": "Scope action",
+   "fieldtype": "Select",
+   "options": "\nRemove\nRetain\nRelocate\nRepair\nInstall\nReplace"
+  }
+ ],
+ "field_order": [
+  "question_id",
+  "guidance",
+  "section",
+  "category",
+  "wording",
+  "kind",
+  "choices",
+  "mandatory",
+  "depends_id",
+  "depends_value",
+  "scope_action"
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

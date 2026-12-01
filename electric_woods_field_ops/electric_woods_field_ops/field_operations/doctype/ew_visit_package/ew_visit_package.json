@@ -1,0 +1,92 @@
+{
+ "doctype": "DocType",
+ "module": "Field Operations",
+ "name": "EW Visit Package",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "visit",
+   "label": "Site visit",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "EW Site Visit"
+  },
+  {
+   "fieldname": "revision",
+   "label": "Revision",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stage",
+   "label": "Stage",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "Draft\nReviewed\nReady for Estimating"
+  },
+  {
+   "fieldname": "review_notes",
+   "label": "Revision notes",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "payload",
+   "label": "Payload",
+   "fieldtype": "Long Text",
+   "hidden": 1
+  },
+  {
+   "fieldname": "file_refs",
+   "label": "Referenced files",
+   "fieldtype": "Long Text",
+   "hidden": 1
+  },
+  {
+   "fieldname": "issued_pdf",
+   "fieldtype": "Long Text",
+   "label": "Issued PDF",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "room_pdfs",
+   "label": "Issued room PDFs",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "visit",
+  "revision",
+  "stage",
+  "review_notes",
+  "payload",
+  "file_refs",
+  "issued_pdf",
+  "room_pdfs"
+ ],
+ "permissions": [
+  {
+   "role": "EW Field Worker",
+   "read": 1,
+   "write": 0,
+   "create": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "EW Field Manager",
+   "read": 1,
+   "write": 0,
+   "create": 1,
+   "print": 1,
+   "report": 1
+  }
+ ],
+ "autoname": "hash",
+ "track_changes": 1
+}

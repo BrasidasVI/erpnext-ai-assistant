@@ -1,0 +1,75 @@
+{
+ "doctype": "DocType",
+ "module": "Field Operations",
+ "name": "EW Measurement",
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "feature",
+   "label": "Wall, opening or feature",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "category",
+   "label": "Condition",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "options": "Existing Conditions\nProposed Conditions"
+  },
+  {
+   "fieldname": "dimension",
+   "label": "Dimension (length, height, etc.)",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "amount",
+   "label": "Value (decimal or mixed fraction)",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "unit",
+   "label": "Unit",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "\nft\nin\nmm\ncm\nm"
+  },
+  {
+   "fieldname": "source",
+   "label": "Measurement source",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "options": "\nMeasured\nClient-provided\nApproximate\nUnverified"
+  },
+  {
+   "fieldname": "question_id",
+   "label": "Related question ID",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "measurement_id",
+   "label": "Measurement ID",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "field_order": [
+  "feature",
+  "category",
+  "dimension",
+  "amount",
+  "unit",
+  "source",
+  "question_id",
+  "measurement_id"
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

@@ -2,6 +2,7 @@
 
 import json
 import re
+from hashlib import sha256
 
 import frappe
 from frappe import _
@@ -21,7 +22,7 @@ SMALL = (
 TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
 
 
-def make(template: str, dictation: str, text: str):
+def make(template: str, dictation: str | None, text: str, *, name: str | None = None):
 	"""A room with every topic blank. The topics are copied, so editing them later changes nothing here."""
 	rows = questions.rows(template)
 	doc = frappe.new_doc("Room Walkthrough")
@@ -40,7 +41,21 @@ def make(template: str, dictation: str, text: str):
 			),
 		}
 	)
-	return doc.insert(ignore_permissions=True)
+	return doc.insert(ignore_permissions=True, set_name=name, ignore_if_duplicate=bool(name))
+
+
+@frappe.whitelist(methods=["POST"])
+def start(template: str, client_id: str):
+	"""Start an editable room without a transcription or an assistant task."""
+	frappe.has_permission("Room Template", "read", throw=True)
+	if not re.fullmatch(r"[0-9a-f]{32}", client_id):
+		frappe.throw(_("Invalid request"))
+	name = sha256(f"{frappe.session.user}\n{template}\n{client_id}".encode()).hexdigest()[:32]
+	if not frappe.db.exists("Room Walkthrough", name):
+		if not frappe.db.exists("Room Template", {"name": template, "disabled": 0}):
+			frappe.throw(_("This room type is no longer available"))
+		make(template, None, "", name=name)
+	return {"name": load(name, open_only=False).name}
 
 
 def load(name: str, for_update=False, open_only=True):
@@ -245,9 +260,15 @@ def confirm(name: str, revision: int, quote_draft: str | None = None):
 		quote = _new_quote(doc)
 	doc.status, doc.quote_draft = "Confirmed", quote.name
 	doc.before_edit = doc.changed = None
+	text = scope_text(doc) if frappe.get_cached_doc("Dictation Settings").assistant_enabled else ""
+	if text and not doc.dictation:
+		# The reviewed scope is the source for a room that did not start with dictation.
+		doc.dictation = frappe.get_doc({"doctype": "Dictation", "text": text, "status": "Sent"}).insert(
+			ignore_permissions=True
+		).name
 	store(doc)
 	_finish(doc, "Done")
-	if frappe.get_cached_doc("Dictation Settings").assistant_enabled and (text := scope_text(doc)):
+	if text:
 		enqueue(doc.dictation, kind="Scope", quote_draft=quote.name, text=text, room=doc.name)
 	return {"quote_draft": quote.name}
 
@@ -257,7 +278,7 @@ def _new_quote(doc):
 	party = client.get("record") if client.get("match") in ("certain", "possible") else None
 	party_type = client.get("doctype") if party else None
 	certain = client.get("match") == "certain"
-	if not party and not client.get("spoken_name"):
+	if doc.dictation and not party and not client.get("spoken_name"):
 		# Nobody was named, so offer the client whose record was open. It still has to be confirmed.
 		screen = frappe.db.get_value("Dictation", doc.dictation, ["screen_doctype", "screen_name"], as_dict=True) or {}
 		doctype, record = screen.get("screen_doctype"), screen.get("screen_name")

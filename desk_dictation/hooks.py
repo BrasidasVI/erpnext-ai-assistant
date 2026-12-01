@@ -16,7 +16,10 @@ def _asset(path: str) -> str:
 	return f"/assets/desk_dictation/{path}?v={int((_public / path).stat().st_mtime)}"
 
 
-app_include_js = [_asset(f"js/{name}.js") for name in ("files", "changes", "photos", "my_tasks", "recorder", "estimate", "desk_dictation")]
+app_include_js = [
+	_asset(f"js/{name}.js")
+	for name in ("files", "changes", "photos", "my_tasks", "recorder", "estimate", "desk_dictation", "desktop")
+]
 app_include_css = [_asset("css/desk_dictation.css"), _asset("css/my_tasks.css")]
 
 doctype_js = {

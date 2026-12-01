@@ -83,10 +83,18 @@ searched: "what does the spec say about the soffit?". Only files you may open ar
 
 ## Build estimate
 
+On the ERPNext desktop, click **Room Checklists**, choose a room type and click **Open checklist**.
+Each topic has its own editable field on the room form.
+
 1. Tap **Build estimate** in the AI Assistant box and choose a room.
-2. Tap **Record** and talk through the topics in any order, then **Send**.
-3. Under **Rooms to review**, check each answer. Tap **Confirm room**. Its lines are added to the estimate.
-4. Use **Add a room** for the next one. **Edit topics** changes a room's topics.
+2. Tap **Open room form** to fill in all the topics on one page. Pick from a dropdown where choices are available,
+   or type your own answer. Drafts save as you go and reopen under **My Tasks → Rooms to review**.
+3. Use **Dictate answers** to open the AI Assistant for that room. Tap **Record**, check the text and tap **Send**
+   to fill fields on the same form. You can also send a dictation straight from **Build estimate** to start a room.
+4. Check the answers and tap **Confirm room** to add it to a new or open estimate.
+5. Use **Add a room** for the next one. **Edit topics** changes a room's topics.
+
+To change a dropdown, open its **Room Question** record and put one option per line in **Choices**.
 
 ## Photos
 

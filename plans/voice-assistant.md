@@ -191,10 +191,15 @@ Match Frappe v16's current look, so the app blends in:
 
 ## Build estimate
 
-One room at a time: dictate, review, confirm, next room.
+One room at a time: fill in or dictate, review, confirm, next room.
 
+- The **Room Checklists** tile on the desktop apps screen opens a room-type picker. **Open checklist** takes
+  the user to the editable room form.
 - **Build estimate** grows the box to show a room's topics: tabs for the room type, tabs for its sections,
   and short bullets as reminders. The open tab tells the assistant what kind of room it is.
+- **Open room form** copies the selected template into a private, blank walkthrough without queuing AI. The
+  form keeps all sections on one page and saves answers as they are typed or selected from the template choices.
+  **Dictate answers** adds to the same room. Unfinished rooms reopen from My Tasks.
 - **Edit topics** changes them in place and stops the microphone. Each topic is a Room Question record.
   Rooms already dictated keep their own copy. Topics stay readable without a signal.
 - The assistant files what was said under the topics and ignores other people and side talk. Topics not

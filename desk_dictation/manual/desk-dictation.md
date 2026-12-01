@@ -146,3 +146,13 @@ In **My Tasks**, choose **Follow up** to continue the conversation or **Dismiss*
 
 Recordings are deleted once transcribed. What was said is deleted once the draft or room is confirmed or
 discarded. Photos are deleted when their draft or room is discarded. The records, PDFs and answers stay.
+
+### Field Operations
+
+On sites that have the separate Field Operations app installed, open its dashboard in Desk to start a site visit, add rooms and save a reviewed package for estimating. The Field Operations workspace contains the checklists and package revisions.
+
+In a field checklist, use **Add reading** beside a measurement or **Attach photograph** beside a photo prompt to link the entry to that question. Choosing **To verify** adds the question to outstanding items.
+
+## Field Operations photo markup
+
+On a saved room, open **Mark up** on a photograph. Draw with **Pen**, or choose **Text**, type a label and tap the photo to place it. Choose a color for each mark. **Undo** removes the latest mark. Select **Use markup**, then save the room. The original photo stays available. Selected report photos show the marks in the PDF, and JSON includes the mark coordinates and colors.

@@ -688,3 +688,11 @@ deployment. Until then, code is read-only.
 - [Codex access tokens](https://learn.chatgpt.com/docs/enterprise/access-tokens) support Business
   workspaces for trusted automation, need admin enablement and should expire. Usage metering was
   not documented in the pages read.
+
+## Separate Field Operations app
+
+The sibling app in `electric_woods_field_ops/` handles private field capture and versioned site-visit packages. Its development log records the isolated environment, draft source mapping, test results and approval requirements. AI Assistant and its estimating tools keep their existing interfaces.
+
+Bathroom Walkthrough R03 is configured on the separate pilot site from its fillable PDF. Template definitions and source-specific guidance stay with the site.
+
+Field Operations pilot room photos support colored pen strokes and text labels. The app stores markup separately from the original private attachment.

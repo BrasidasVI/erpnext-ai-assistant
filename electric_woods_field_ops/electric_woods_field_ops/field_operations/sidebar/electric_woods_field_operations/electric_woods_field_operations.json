@@ -1,0 +1,43 @@
+{
+ "doctype": "Sidebar",
+ "name": "Electric Woods Field Operations",
+ "title": "Electric Woods Field Operations",
+ "app": "electric_woods_field_ops",
+ "header_icon": "clipboard-list",
+ "items": [
+  {
+   "label": "Dashboard",
+   "link_to": "ew-field-dashboard",
+   "link_type": "Page",
+   "type": "Link"
+  },
+  {
+   "label": "Site visits",
+   "link_to": "EW Site Visit",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "label": "Rooms and checklists",
+   "link_to": "EW Field Checklist",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "label": "Templates",
+   "link_to": "EW Checklist Template",
+   "link_type": "DocType",
+   "type": "Link"
+  },
+  {
+   "label": "Package revisions",
+   "link_to": "EW Visit Package",
+   "link_type": "DocType",
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-11-30 12:00:00",
+ "creation": "2026-11-30 12:00:00",
+ "owner": "Administrator",
+ "module": "Field Operations"
+}

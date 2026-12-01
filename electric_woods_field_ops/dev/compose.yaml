@@ -1,0 +1,123 @@
+name: ew-field-dev
+x-app:
+  image: ew-field-dev:local
+  build: &id001
+    context: ../..
+    dockerfile: electric_woods_field_ops/dev/Dockerfile
+  volumes: &id002
+  - sites:/home/frappe/frappe-bench/sites
+  - logs:/home/frappe/frappe-bench/logs
+  - ../../desk_dictation:/home/frappe/frappe-bench/apps/desk_dictation/desk_dictation:ro
+  - ../electric_woods_field_ops:/home/frappe/frappe-bench/apps/electric_woods_field_ops/electric_woods_field_ops:ro
+x-after-config:
+  depends_on: &id003
+    configurator:
+      condition: service_completed_successfully
+services:
+  configurator:
+    image: ew-field-dev:local
+    build: *id001
+    volumes: *id002
+    entrypoint:
+    - bash
+    - -c
+    command:
+    - 'ls -1 apps > sites/apps.txt; bench set-config -g db_host db; bench set-config
+      -gp db_port 3306; bench set-config -g redis_cache redis://redis-cache:6379;
+      bench set-config -g redis_queue redis://redis-queue:6379; bench set-config -g
+      redis_socketio redis://redis-queue:6379; bench set-config -gp socketio_port
+      9000; bench set-config -g chromium_path /usr/bin/chromium-headless-shell;
+
+      '
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_started
+      redis-queue:
+        condition: service_started
+  backend:
+    depends_on: *id003
+    image: ew-field-dev:local
+    build: *id001
+    volumes: *id002
+    restart: unless-stopped
+  websocket:
+    depends_on: *id003
+    image: ew-field-dev:local
+    build: *id001
+    volumes: *id002
+    restart: unless-stopped
+    command:
+    - node
+    - /home/frappe/frappe-bench/apps/frappe/socketio.js
+  worker:
+    depends_on: *id003
+    image: ew-field-dev:local
+    build: *id001
+    volumes: *id002
+    restart: unless-stopped
+    command:
+    - bench
+    - worker
+    - --queue
+    - long,default,short
+  scheduler:
+    depends_on: *id003
+    image: ew-field-dev:local
+    build: *id001
+    volumes: *id002
+    restart: unless-stopped
+    command:
+    - bench
+    - schedule
+  frontend:
+    image: ew-field-dev:local
+    build: *id001
+    volumes: *id002
+    restart: unless-stopped
+    command:
+    - nginx-entrypoint.sh
+    environment:
+      BACKEND: backend:8000
+      FRAPPE_SITE_NAME_HEADER: frontend
+      SOCKETIO: websocket:9000
+      CLIENT_MAX_BODY_SIZE: 50m
+      TRUST_UPSTREAM_FORWARDED_PROTO: 'on'
+    ports:
+    - 127.0.0.1:8096:8080
+    depends_on:
+    - backend
+    - websocket
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    command:
+    - --character-set-server=utf8mb4
+    - --collation-server=utf8mb4_unicode_ci
+    - --skip-character-set-client-handshake
+    - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run dev/up.sh}
+    healthcheck:
+      test:
+      - CMD
+      - healthcheck.sh
+      - --connect
+      - --innodb_initialized
+      start_period: 5s
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+    - db-data:/var/lib/mysql
+  redis-cache:
+    image: redis:6.2-alpine
+    restart: unless-stopped
+  redis-queue:
+    image: redis:6.2-alpine
+    restart: unless-stopped
+volumes:
+  db-data: null
+  sites: null
+  logs: null

@@ -17,6 +17,16 @@ put() {
 	chmod 600 "$new"; mv "$new" .env
 	printf -v "$1" %s "$2"
 }
+# Whether a folder, which may not exist yet, is on a disk other than the one this machine runs from or keeps backups on.
+other_disk() {
+	local at=$1 disk own
+	while [ ! -e "$at" ]; do at=$(dirname "$at"); done
+	disk=$(findmnt -vno SOURCE -T "$at" | tail -1)
+	[ -n "$disk" ] && [ "$disk" != tmpfs ] || return 1
+	for own in / "$BACKUP_DIR"; do
+		[ "$disk" != "$(findmnt -vno SOURCE -T "$own" | tail -1)" ] || return 1
+	done
+}
 healthy() {
 	local i
 	for i in $(seq 60); do

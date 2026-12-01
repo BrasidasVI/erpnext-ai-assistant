@@ -49,7 +49,9 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 ```
 
-A plain folder, such as a mounted USB drive, works too: `RESTIC_REPOSITORY=/media/name/drive/erpnext`. The copy is encrypted.
+A mounted USB drive works too: `RESTIC_REPOSITORY=/mnt/backup/erpnext`. Mount it at boot (`/etc/fstab`, with `nofail`): a drive under
+`/media` is only there after someone signs in. If it is not mounted, the backup on this machine is still made and the run fails,
+which also stops `update.sh` and a restore. The copy is encrypted.
 **Without that password it cannot be opened.**
 
 On a new machine: `dev/up.sh`, then `deploy/setup.sh`, then `deploy/restore.sh FOLDER`.

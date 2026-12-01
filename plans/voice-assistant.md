@@ -384,8 +384,8 @@ Pass when:
 Built: Dictation Task record, queue, gateway, output schema, runner with Claude and Codex adapters.
 The Codex runner loads the signed-in account's model catalog at startup and offers the efforts supported by each model.
 The runner and server validate model and effort together. Claude can still be selected in runner configuration.
-On the local site, the user service uses `dev/runner.sh --serve` after the token is registered. See AGENTS.md for the
-reload and restart procedure after code changes.
+On a development site, a user service can run `dev/runner.sh --serve` after the token is registered. Once `deploy/setup.sh` has run,
+the runner is a container, `--serve` refuses to start, and updates go through `deploy/update.sh`. See AGENTS.md for both.
 The local Compose stack uses `restart: unless-stopped` for its long-running containers. The configurator exits after setup.
 Seven made-up dictations gave the expected result with the Claude CLI, including a misheard client
 name, "this client", several tasks in one, a vague request and instructions hidden in a record.

@@ -21,8 +21,12 @@ for f in "$part"/*-files.tgz; do tar -tf "$f" >/dev/null; done
 python3 -c 'import json, sys; json.load(open(sys.argv[1]))["db_name"]' "$part"/*-site_config_backup.json
 mv "$part" "$BACKUP_DIR/$name"
 echo "Backed up to $BACKUP_DIR/$name"
-if [ -f backup.env ]; then
-	repo=$(sed -n 's/^RESTIC_REPOSITORY=//p' backup.env) mount=()
+failed=""
+repo=$(sed -n 's/^RESTIC_REPOSITORY=//p' backup.env 2>/dev/null || true)
+if [[ $repo == /* ]] && ! other_disk "$repo"; then
+	failed="Not copied: $repo is not on another disk. Connect and mount the drive, or move dev/backup.env away to go on without a copy."
+elif [ -f backup.env ]; then
+	mount=()
 	[[ $repo != /* ]] || { mkdir -p "$repo"; mount=(-v "$repo:$repo"); }
 	restic() {
 		docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --env-file backup.env -v "$BACKUP_DIR:/backups:ro" "${mount[@]}" \
@@ -37,3 +41,5 @@ else
 fi
 # The newest 14 stay.
 ls -1 "$BACKUP_DIR" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}$' | sort -r | tail -n +15 | while read -r old; do rm -rf "${BACKUP_DIR:?}/$old"; done
+# Last, so old backups are still removed while the drive is away.
+[ -z "$failed" ] || die "$failed"

@@ -46,6 +46,7 @@ laptop: a real reboot, the systemd timer, a signed-in Codex in the container. Th
 - [ ] **Speech model:** download (3.1 GB) and check its checksum.
 - [ ] **cloudflared:** from Cloudflare's apt repository, as a service with the tunnel's token.
 - [ ] **Backups:** daily, encrypted, off the laptop (database, files, site config). Keep the key elsewhere. Alert if one fails.
+      Done: an unmounted drive makes the run fail. Still open: the alert.
 - [ ] **Check at the end:** every container healthy, the site answers only through the tunnel, a dictation goes through, reboot with the
       lid closed and check again.
 - [ ] **Upgrade and rollback scripts:** back up, build the new image, migrate, check, and go back if a check fails.

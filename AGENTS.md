@@ -35,10 +35,17 @@ deploy/setup.sh        # on the machine it is used on: backups, starts after a r
 
 ## Apply every code update to the local site
 
+**On a deployed machine** (`DEPLOYED` is set in `dev/.env`) skip the steps below. Use `deploy/update.sh` when asked to update, then
+`deploy/status.sh`. It backs up, pulls `main`, rebuilds the runner image and migrates, which `dev/reload.sh` and `dev/up.sh` do not
+do together. The runner is a container: never start `dev/runner.sh` or `desk-dictation-runner.service` there, because two runners
+take each other's work. After changing a setting in `dev/.env`, run `dev/up.sh`.
+
+On a development machine:
+
 1. Run `dev/reload.sh` from the repo root after every code update, before calling the work complete. The app source is
    mounted into the containers. For changes to the Dockerfiles, dependencies, or Compose configuration, run `dev/up.sh`
    instead. It builds the affected images, applies the Compose configuration, and calls `dev/reload.sh`.
-2. Restart the AI runner with `systemctl --user restart desk-dictation-runner.service` on this machine.
+2. Restart the AI runner with `systemctl --user restart desk-dictation-runner.service` if that unit is installed.
    The unit runs `dev/runner.sh --serve` using the token already configured on the site. On a machine that runs the
    worker in a terminal, stop it and start `dev/runner.sh --serve` again with the existing provider and sign-in.
    Use plain `dev/runner.sh` with Docker access to register the token on a fresh site.
@@ -75,4 +82,4 @@ Task kinds: Intake, Edit, Room, Scope, Price, Receipt.
 ## Isolate development from production
 
 Use a separate Git worktree and a separate localhost port and Compose project when developing and testing changes.
-When asked to deploy, merge the tested change into `main` and reload the production checkout.
+When asked to deploy, merge the tested change into `main` and run `deploy/update.sh` in the production checkout.

@@ -7,6 +7,7 @@ if [ "${1:-}" = --serve ]; then
 	if [ -f .env ]; then
 		. ./.env
 	fi
+	[ -z "${DEPLOYED:-}" ] || { echo "The runner is in a container here. See: deploy/status.sh" >&2; exit 1; }
 	export RUNNER_TOKEN="${RUNNER_TOKEN:?Configure the runner on the site with dev/runner.sh first}"
 	shift
 	exec python3 ../runner/runner.py "$@"
